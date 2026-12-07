@@ -110,8 +110,8 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .notes-ta::placeholder { color: rgba(0,0,0,0.15); }
 .notes-save-btn { margin-top: 10px; background: rgba(74,124,89,0.15); border: 1px solid rgba(74,124,89,0.3); color: #4a7c59; border-radius: 8px; padding: 8px 16px; font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
 .cat-chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
-.ext-cat-chip, .det-cat-chip, .ext-region-chip, .det-region-chip { padding: 7px 14px; border-radius: 20px; border: 1px solid rgba(0,0,0,0.1); background: transparent; color: rgba(0,0,0,0.4); font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
-.ext-cat-chip.selected, .det-cat-chip.selected { background: #4a7c59; border-color: #4a7c59; color: #f8f8f6; font-weight: 500; }
+.ext-cat-chip, .det-cat-chip, .ext-region-chip, .det-region-chip, .tag-chip-toggle { padding: 7px 14px; border-radius: 20px; border: 1px solid rgba(0,0,0,0.1); background: transparent; color: rgba(0,0,0,0.4); font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
+.ext-cat-chip.selected, .det-cat-chip.selected, .tag-chip-toggle.selected { background: #4a7c59; border-color: #4a7c59; color: #f8f8f6; font-weight: 500; }
 .ext-region-chip.selected, .det-region-chip.selected { background: #3a6ea5; border-color: #3a6ea5; color: #f8f8f6; font-weight: 500; }
 .region-badge { display: inline-block; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #3a6ea5; background: rgba(58,110,165,0.1); border-radius: 6px; padding: 3px 10px; margin-right: 6px; margin-bottom: 4px; }
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 70; display: none; align-items: flex-end; justify-content: center; }
@@ -1920,8 +1920,8 @@ function openEditScreen() {
     '<div id="methList">' + methItems + '</div>' +
     '<button class="add-item-btn" id="addMethBtn">+ Add step</button>' +
     '<div class="edit-field-label">Tags</div>' +
-    '<div id="tagList" style="margin-bottom:8px"></div>' +
-    '<input class="edit-tag-input" id="tagInput" placeholder="Add a tag e.g. #favourites — press Enter">' +
+    '<div id="tagList" class="cat-chips-wrap" style="margin-bottom:8px"></div>' +
+    '<input class="edit-tag-input" id="tagInput" placeholder="Add a new tag e.g. #favourites — press Enter">' +
     '<div class="edit-field-label">Notes</div>' +
     '<textarea class="edit-notes-ta" id="editNotesField" placeholder="Add notes, tips, variations…">' + safeNotes + '</textarea>' +
     sourcePhotoEditSection +
@@ -1940,15 +1940,31 @@ function openEditScreen() {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
 
+  function allKnownTags() {
+    var set = {};
+    recipes.forEach(function(rec) { (rec.tags || []).forEach(function(t) { set[t] = true; }); });
+    return Object.keys(set);
+  }
   function renderTagList() {
     var tagList = document.getElementById('tagList');
     if (!tagList) return;
     var rTags = r.tags || [];
-    tagList.innerHTML = rTags.map(function(t, i) {
-      return '<span class="tag-chip">' + t + ' <span data-ti="' + i + '" style="cursor:pointer;opacity:0.5">×</span></span>';
+    var allTags = allKnownTags();
+    rTags.forEach(function(t) { if (allTags.indexOf(t) === -1) allTags.push(t); });
+    allTags.sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); });
+    tagList.innerHTML = allTags.map(function(t) {
+      return '<button type="button" class="tag-chip-toggle' + (rTags.indexOf(t) !== -1 ? ' selected' : '') + '" data-tag="' + t + '">' + t + '</button>';
     }).join('');
-    tagList.querySelectorAll('span[data-ti]').forEach(function(x) {
-      x.addEventListener('click', function() { r.tags.splice(parseInt(this.dataset.ti), 1); renderTagList(); });
+    tagList.querySelectorAll('.tag-chip-toggle').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var t = this.dataset.tag;
+        if (!r.tags) r.tags = [];
+        var idx = r.tags.indexOf(t);
+        if (idx !== -1) r.tags.splice(idx, 1); else r.tags.push(t);
+        persist();
+        saveToCloud(r);
+        renderTagList();
+      });
     });
   }
   renderTagList();
@@ -1963,6 +1979,8 @@ function openEditScreen() {
         if (!val.startsWith('#')) val = '#' + val;
         if (!r.tags) r.tags = [];
         if (r.tags.indexOf(val) === -1) r.tags.push(val);
+        persist();
+        saveToCloud(r);
         this.value = '';
         renderTagList();
       }
@@ -2645,11 +2663,25 @@ function saveRecipe() {
   openRecipe(recipe.id);
 }
 
+// The recipes API does a non-atomic read-modify-write of one shared recipes.json: if two saves for the
+// SAME recipe overlap (e.g. removing several tags in quick succession, each firing its own save), the one
+// that finishes last wins and can silently overwrite an earlier change with stale data. Debouncing collapses
+// rapid-fire saves for a recipe into a single request carrying its latest state, and chaining per-id keeps
+// two different saves of the same recipe from ever being in flight to the server at once.
+var cloudSaveTimers = {};
+var cloudSaveChain = {};
 function saveToCloud(recipe) {
   try { cacheOne(recipe); } catch(e) {}
-  try {
-    fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recipe) }).catch(function() {});
-  } catch(e) {}
+  if (!recipe || !recipe.id) return;
+  var id = recipe.id;
+  if (cloudSaveTimers[id]) clearTimeout(cloudSaveTimers[id]);
+  cloudSaveTimers[id] = setTimeout(function() {
+    delete cloudSaveTimers[id];
+    var prior = cloudSaveChain[id] || Promise.resolve();
+    cloudSaveChain[id] = prior.then(function() {
+      return fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recipe) }).catch(function() {});
+    });
+  }, 500);
 }
 function deleteFromCloud(id) {
   try { uncacheOne(id); } catch(e) {}
