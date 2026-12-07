@@ -2691,28 +2691,44 @@ function syncFromCloud() {
 
 // One-time fix: catch recipes still carrying a category/region name that was renamed
 // before rename-cascading existed (so the old name never got swapped on the recipes themselves).
+// Nothing is ever dropped here — a name that can't be matched to a current category/region is left exactly as-is.
+var STALE_PREFIX_RE = /^(mains?|sides?|starters?|entrees?|breakfast|lunch|dinner|dessert|desserts|baking|drinks?|sauces?|snacks?)\s*[-:]\s*/i;
+function reconcileNames(usedList, currentList) {
+  var lookup = {};
+  currentList.forEach(function(c) { lookup[c.toLowerCase()] = c; });
+  var result = []; var touched = false;
+  usedList.forEach(function(name) {
+    var exact = lookup[name.toLowerCase()];
+    if (exact) {
+      if (exact !== name) touched = true;
+      if (result.indexOf(exact) === -1) result.push(exact);
+      return;
+    }
+    var stripped = name.replace(STALE_PREFIX_RE, '').trim();
+    var strippedMatch = stripped && lookup[stripped.toLowerCase()];
+    if (strippedMatch) {
+      touched = true;
+      if (result.indexOf(strippedMatch) === -1) result.push(strippedMatch);
+      return;
+    }
+    // No confident match — keep the original name untouched rather than risk losing it
+    if (result.indexOf(name) === -1) result.push(name);
+  });
+  return { list: result, touched: touched };
+}
 function fixStaleCategoryAndRegionNames() {
-  var catRenames = { 'Mains - Salad': 'Salad' };
-  var regionRenames = {};
   var changed = false;
   recipes.forEach(function(r) {
     var cs = Array.isArray(r.categories) ? r.categories.slice() : (r.category ? [r.category] : []);
-    var newCs = []; var touched = false;
-    cs.forEach(function(c) {
-      var mapped = catRenames[c];
-      if (mapped) { touched = true; if (newCs.indexOf(mapped) === -1) newCs.push(mapped); }
-      else if (newCs.indexOf(c) === -1) newCs.push(c);
-    });
-    if (touched) { r.categories = newCs; r.category = newCs[0] || ''; changed = true; saveToCloud(r); }
-
+    if (cs.length) {
+      var catResult = reconcileNames(cs, categories);
+      if (catResult.touched) { r.categories = catResult.list; r.category = catResult.list[0] || ''; changed = true; saveToCloud(r); }
+    }
     var rs = Array.isArray(r.regions) ? r.regions.slice() : [];
-    var newRs = []; var rTouched = false;
-    rs.forEach(function(reg) {
-      var mapped = regionRenames[reg];
-      if (mapped) { rTouched = true; if (newRs.indexOf(mapped) === -1) newRs.push(mapped); }
-      else if (newRs.indexOf(reg) === -1) newRs.push(reg);
-    });
-    if (rTouched) { r.regions = newRs; changed = true; saveToCloud(r); }
+    if (rs.length) {
+      var regResult = reconcileNames(rs, regions);
+      if (regResult.touched) { r.regions = regResult.list; changed = true; saveToCloud(r); }
+    }
   });
   if (changed) { persist(); try { renderList(); } catch(e) {} }
 }
