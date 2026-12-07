@@ -180,6 +180,8 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <button class="add-item-btn" id="pantryAddBtn" style="margin:0">Add</button>
     </div>
     <div id="pantryChips" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px"></div>
+    <div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:rgba(0,0,0,0.4);margin:14px 0 6px">Type of meal</div>
+    <div id="pantryCats" style="display:flex;flex-wrap:wrap;gap:6px"></div>
     <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(0,0,0,0.5);margin:10px 0 4px"><input type="checkbox" id="pantryStaples" checked> Assume I have pantry staples (spices, oils, sauces, pasta, rice, canned goods, butter, milk)</label>
     <div id="pantryResults"></div>
   </div>
@@ -777,6 +779,7 @@ function openManualEntry() {
 
 
 // ---- What can I make? (match recipes against ingredients you have) ----
+var pantryCat = '';
 var pantryItems = [];
 try { pantryItems = JSON.parse(localStorage.getItem('pantryItems') || '[]'); if (!Array.isArray(pantryItems)) pantryItems = []; } catch(e) { pantryItems = []; }
 function pEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
@@ -830,7 +833,38 @@ function pMatchRecipe(r, chips, staples) {
   return { have: have, total: total, missing: missing, chipHits: Object.keys(usedChips).length };
 }
 function savePantry() { try { localStorage.setItem('pantryItems', JSON.stringify(pantryItems)); } catch(e) {} }
+var P_MEAL_CAT = { breakfast:'breakfast', brunch:'breakfast', lunch:'main', dinner:'main', supper:'main', main:'main', dessert:'bake', baking:'bake', bake:'bake', sweet:'bake', cake:'bake', treat:'bake' };
+var P_MEAL_TITLE = {
+  breakfast: ['breakfast','brunch','pancake','waffle','porridge','granola','omelette','omelet','smoothie','muesli','toast','frittata','crepe'],
+  bake: ['dessert','cake','cupcake','cookie','biscuit','brownie','muffin','pudding','fudge','cheesecake','donut','doughnut','macaron','meringue','custard','sorbet','gelato','truffle','trifle','pavlova','crumble','caramel','candy','frosting','icing','cobbler','tiramisu','sundae','bread','roll','bun','scone','loaf','pastry','croissant','pretzel','focaccia','bagel','sourdough','brioche','dough','bake']
+};
+var P_SWEET_ING = ['cocoa','chocolate','vanilla','icing','caster','powdered','confectioner','marshmallow','sprinkle'];
+function pRecipeMeals(r) {
+  var found = {};
+  var catToks = pTokens([].concat(Array.isArray(r.categories) ? r.categories : [], r.category ? [r.category] : [], Array.isArray(r.tags) ? r.tags : []).join(' '));
+  catToks.forEach(function(w) { if (P_MEAL_CAT[w]) found[P_MEAL_CAT[w]] = true; });
+  if (!Object.keys(found).length) {
+    var tt = pTokens(r.title || '');
+    Object.keys(P_MEAL_TITLE).forEach(function(k) { if (tt.some(function(w) { return P_MEAL_TITLE[k].indexOf(w) !== -1; })) found[k] = true; });
+    if (!found.bake) {
+      var ing = pTokens((r.ingredients || []).filter(function(x) { return !isHead(x); }).join(' '));
+      if (ing.some(function(w) { return P_SWEET_ING.indexOf(w) !== -1; })) found.bake = true;
+    }
+  }
+  var keys = Object.keys(found);
+  return keys.length ? keys : ['main'];
+}
 function renderPantry() {
+  var catEl = document.getElementById('pantryCats');
+  catEl.innerHTML = '';
+  [['', 'Any'], ['breakfast', 'Breakfast'], ['main', 'Lunch / dinner'], ['bake', 'Baking / dessert']].forEach(function(o) {
+    var b = document.createElement('button');
+    b.textContent = o[1];
+    var on = (o[0] === pantryCat);
+    b.style.cssText = 'border-radius:14px;padding:6px 16px;font-size:13px;font-family:Lora,serif;cursor:pointer;border:1px solid #4a7c59;' + (on ? 'background:#4a7c59;color:#fff' : 'background:#fff;color:#4a7c59');
+    b.addEventListener('click', function() { pantryCat = o[0]; renderPantry(); });
+    catEl.appendChild(b);
+  });
   var chipsEl = document.getElementById('pantryChips');
   chipsEl.innerHTML = '';
   pantryItems.forEach(function(it, i) {
@@ -848,11 +882,12 @@ function renderPantry() {
   var staples = document.getElementById('pantryStaples').checked;
   var rows = [];
   recipes.forEach(function(r) {
+    if (pantryCat && pRecipeMeals(r).indexOf(pantryCat) === -1) return;
     var m = pMatchRecipe(r, chips, staples);
     if (m.chipHits > 0 && m.total > 0) { m.r = r; rows.push(m); }
   });
   rows.sort(function(a, b) { return (a.missing.length - b.missing.length) || ((b.have / b.total) - (a.have / a.total)); });
-  if (!rows.length) { out.innerHTML = '<div style="margin-top:28px;text-align:center;font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif">No saved recipes use those ingredients yet.</div>'; return; }
+  if (!rows.length) { out.innerHTML = '<div style="margin-top:28px;text-align:center;font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif">No saved recipes ' + (pantryCat ? 'of that type ' : '') + 'use those ingredients yet.</div>'; return; }
   var groups = [
     { title: 'You can make these now', test: function(m) { return m.missing.length === 0; } },
     { title: 'Just a few things missing', test: function(m) { return m.missing.length > 0 && m.missing.length <= 3; } },
