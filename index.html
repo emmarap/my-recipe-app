@@ -2686,7 +2686,11 @@ function syncFromCloud() {
 // One-time fix: catch recipes still carrying a category/region name that was renamed
 // before rename-cascading existed (so the old name never got swapped on the recipes themselves).
 // Nothing is ever dropped here — a name that can't be matched to a current category/region is left exactly as-is.
-var STALE_PREFIX_RE = /^(mains?|sides?|starters?|entrees?|breakfast|lunch|dinner|dessert|desserts|baking|drinks?|sauces?|snacks?)\s*[-:‐‑‒–—−]\s*/i;
+var STALE_PREFIX_RE = /^(mains?|sides?|starters?|entrees?|breakfast|lunch|dinner|dessert|desserts|baking|drinks?|sauces?|snacks?)\s*[-:‐‑‒–—−]+\s*/i;
+// Specific old-name -> new-name fixes for renames the generic prefix-strip can't catch
+// (e.g. the words got reordered, not just a prefix removed). Key is the stripped/lowercased
+// remainder; value is looked up against the current list first so the real casing is used.
+var EXTRA_NAME_FIXES = { 'vegetarian': 'Vegetarian Mains' };
 function reconcileNames(usedList, currentList) {
   var lookup = {};
   currentList.forEach(function(c) { lookup[c.toLowerCase()] = c; });
@@ -2699,7 +2703,11 @@ function reconcileNames(usedList, currentList) {
       return;
     }
     var stripped = name.replace(STALE_PREFIX_RE, '').trim();
-    var strippedMatch = stripped && lookup[stripped.toLowerCase()];
+    var strippedLower = stripped.toLowerCase();
+    var strippedMatch = stripped && lookup[strippedLower];
+    if (!strippedMatch && EXTRA_NAME_FIXES[strippedLower]) {
+      strippedMatch = lookup[EXTRA_NAME_FIXES[strippedLower].toLowerCase()] || EXTRA_NAME_FIXES[strippedLower];
+    }
     if (strippedMatch) {
       touched = true;
       if (result.indexOf(strippedMatch) === -1) result.push(strippedMatch);
