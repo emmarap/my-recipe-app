@@ -1948,6 +1948,14 @@ function openEditScreen() {
   function renderTagList() {
     var tagList = document.getElementById('tagList');
     if (!tagList) return;
+    // Defensively de-duplicate: a past sync race could have left a tag listed twice on this
+    // recipe, which would make "remove" look like it silently undid itself (one copy gone,
+    // one copy still there, so the chip never actually turns off).
+    if (Array.isArray(r.tags) && r.tags.length) {
+      var seen = {}; var deduped = [];
+      r.tags.forEach(function(t) { if (!seen[t]) { seen[t] = true; deduped.push(t); } });
+      if (deduped.length !== r.tags.length) r.tags = deduped;
+    }
     var rTags = r.tags || [];
     var allTags = allKnownTags();
     rTags.forEach(function(t) { if (allTags.indexOf(t) === -1) allTags.push(t); });
@@ -1959,8 +1967,9 @@ function openEditScreen() {
       btn.addEventListener('click', function() {
         var t = this.dataset.tag;
         if (!r.tags) r.tags = [];
-        var idx = r.tags.indexOf(t);
-        if (idx !== -1) r.tags.splice(idx, 1); else r.tags.push(t);
+        var hasIt = r.tags.indexOf(t) !== -1;
+        // Remove every occurrence, not just the first, in case the tag got duplicated on this recipe
+        r.tags = hasIt ? r.tags.filter(function(x) { return x !== t; }) : r.tags.concat([t]);
         persist();
         saveToCloud(r);
         renderTagList();
@@ -2726,11 +2735,10 @@ var EXTRA_NAME_FIXES = { 'vegetarian': 'Vegetarian Mains' };
 function reconcileNames(usedList, currentList) {
   var lookup = {};
   currentList.forEach(function(c) { lookup[c.toLowerCase()] = c; });
-  var result = []; var touched = false;
+  var result = [];
   usedList.forEach(function(name) {
     var exact = lookup[name.toLowerCase()];
     if (exact) {
-      if (exact !== name) touched = true;
       if (result.indexOf(exact) === -1) result.push(exact);
       return;
     }
@@ -2741,17 +2749,30 @@ function reconcileNames(usedList, currentList) {
       strippedMatch = lookup[EXTRA_NAME_FIXES[strippedLower].toLowerCase()] || EXTRA_NAME_FIXES[strippedLower];
     }
     if (strippedMatch) {
-      touched = true;
       if (result.indexOf(strippedMatch) === -1) result.push(strippedMatch);
       return;
     }
     // No confident match — keep the original name untouched rather than risk losing it
     if (result.indexOf(name) === -1) result.push(name);
   });
+  // Flag a change for a rename/strip fix AND for a plain duplicate getting collapsed —
+  // a recipe that picked up the same category/region twice (from an earlier sync race)
+  // needs that duplicate cleaned up too, or it causes the exact same "removal looks undone" bug as tags did.
+  var touched = result.length !== usedList.length;
+  if (!touched) { for (var i = 0; i < result.length; i++) { if (result[i] !== usedList[i]) { touched = true; break; } } }
   return { list: result, touched: touched };
+}
+function dedupeList(list) {
+  var seen = {}; var out = [];
+  list.forEach(function(v) { var k = v.toLowerCase(); if (!seen[k]) { seen[k] = true; out.push(v); } });
+  return out;
 }
 function fixStaleCategoryAndRegionNames() {
   var changed = false;
+  var dedupedCats = dedupeList(categories);
+  if (dedupedCats.length !== categories.length) { categories = dedupedCats; changed = true; }
+  var dedupedRegs = dedupeList(regions);
+  if (dedupedRegs.length !== regions.length) { regions = dedupedRegs; changed = true; }
   recipes.forEach(function(r) {
     var cs = Array.isArray(r.categories) ? r.categories.slice() : (r.category ? [r.category] : []);
     if (cs.length) {
