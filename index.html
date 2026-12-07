@@ -629,6 +629,8 @@ function openManualEntry() {
     '<input class="edit-title-input" id="manTitleInput" placeholder="Recipe title">' +
     '<div class="edit-field-label">Author</div>' +
     '<input class="edit-title-input" id="manAuthorInput" placeholder="e.g. Nigella Lawson" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
+    '<div class="edit-field-label">Length</div>' +
+    '<select class="edit-title-input" id="manLengthInput" style="font-size:14px;font-weight:400;font-family:Lora,serif">' + (['', 'Extra short', 'Short', 'Medium', 'Long', 'Extra long']).map(function(o) { return '<option value="' + o + '">' + (o || 'Not set') + '</option>'; }).join('') + '</select>' +
     '<div class="edit-field-label">Servings</div>' +
     '<input class="edit-title-input" id="manServingsInput" placeholder="e.g. 4 or 4-6" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
     '<div class="edit-field-label">Source URL</div>' +
@@ -757,6 +759,7 @@ function openManualEntry() {
       author: document.getElementById('manAuthorInput').value.trim(),
       url: document.getElementById('manUrlInput') ? document.getElementById('manUrlInput').value.trim() : '',
       servings: document.getElementById('manServingsInput').value.trim(),
+      length: document.getElementById('manLengthInput') ? document.getElementById('manLengthInput').value : '',
       categories: selectedCats,
       category: selectedCats[0] || '',
       ingredients: ingredients,
@@ -1272,6 +1275,7 @@ function captureEditForm(r2) {
     var a = get('editAuthorInput'); if (a !== null) r2.author = a.trim();
     var s = get('editServingsInput'); if (s !== null) r2.servings = s.trim();
     var u = get('editUrlInput'); if (u !== null) r2.url = u.trim();
+    var ln = get('editLengthInput'); if (ln !== null) r2.length = ln;
     var n = get('editNotesField'); if (n !== null) r2.notes = n;
     var ings = [];
     document.getElementById('ingList').querySelectorAll('.edit-list-item').forEach(function(item) {
@@ -1342,6 +1346,8 @@ function openEditScreen() {
     '<input class="edit-title-input" id="editTitleInput" value="' + safeTitle + '">' +
     '<div class="edit-field-label">Author</div>' +
     '<input class="edit-title-input" id="editAuthorInput" value="' + (r.author || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="e.g. Nigella Lawson" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
+    '<div class="edit-field-label">Length</div>' +
+    '<select class="edit-title-input" id="editLengthInput" style="font-family:Lora,serif;font-size:14px;font-weight:400">' + (['', 'Extra short', 'Short', 'Medium', 'Long', 'Extra long']).map(function(o) { return '<option value="' + o + '"' + ((r.length || '') === o ? ' selected' : '') + '>' + (o || 'Not set') + '</option>'; }).join('') + '</select>' +
     '<div class="edit-field-label">Servings</div>' +
     '<input class="edit-title-input" id="editServingsInput" value="' + (r.servings || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="e.g. 4 or 4-6" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
     '<div class="edit-field-label">Source URL</div><input class="edit-title-input" id="editUrlInput" value="' + (r.url || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="https://..." type="url" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
@@ -1520,6 +1526,7 @@ function openEditScreen() {
     r2.author = document.getElementById('editAuthorInput') ? document.getElementById('editAuthorInput').value.trim() : (r2.author || '');
     r2.servings = document.getElementById('editServingsInput') ? document.getElementById('editServingsInput').value.trim() : (r2.servings || '');
     r2.url = document.getElementById('editUrlInput') ? document.getElementById('editUrlInput').value.trim() : (r2.url || '');
+    r2.length = document.getElementById('editLengthInput') ? document.getElementById('editLengthInput').value : (r2.length || '');
     r2.notes = document.getElementById('editNotesField').value;
     var selected = [];
     body.querySelectorAll('.det-cat-chip.selected').forEach(function(chip) { selected.push(chip.dataset.cat); });
@@ -1673,6 +1680,7 @@ function openRecipe(id) {
   heroMeta.innerHTML = '';
   if (r.author) heroMeta.innerHTML += '<span style="font-size:11px;color:rgba(255,255,255,0.85)">By ' + r.author + '</span>';
   if (r.servings) heroMeta.innerHTML += '<span style="font-size:11px;color:rgba(255,255,255,0.5)">·</span><span style="font-size:11px;color:rgba(255,255,255,0.85)">Serves ' + r.servings + '</span>';
+  if (r.length) heroMeta.innerHTML += '<span style="font-size:11px;color:rgba(255,255,255,0.5)">·</span><span style="font-size:11px;color:rgba(255,255,255,0.85)">' + r.length + '</span>';
   if (r.url) heroMeta.innerHTML += '<a href="' + r.url + '" target="_blank" style="font-size:11px;color:rgba(255,255,255,0.7);text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.3)">View original ↗</a>';
   var authorHtml = '';
   var photoHtml = '';
