@@ -120,6 +120,8 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .edit-list-item { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 6px; }
 .edit-list-ta { flex: 1; background: rgba(0,0,0,0.04); border: 1px solid rgba(0,0,0,0.08); border-radius: 8px; padding: 9px 11px; color: #1a1a1a; font-family: 'Lora', serif; font-size: 13px; line-height: 1.5; resize: none; outline: none; overflow: hidden; min-height: 36px; }
 .edit-list-ta:focus { border-color: rgba(74,124,89,0.3); }
+.mv-wrap { display:flex; flex-direction:column; gap:2px; flex-shrink:0; margin-top:0 }
+.mv-btn { width:28px; height:18px; border-radius:6px; background:rgba(74,124,89,0.1); border:none; color:#4a7c59; font-size:10px; cursor:pointer; padding:0; line-height:1 }
 .rm-btn { width: 28px; height: 28px; border-radius: 50%; background: rgba(220,80,60,0.1); border: none; color: rgba(220,80,60,0.5); font-size: 18px; cursor: pointer; flex-shrink: 0; margin-top: 4px; }
 .add-item-btn { font-size: 12px; color: rgba(74,124,89,0.6); background: none; border: 1px dashed rgba(74,124,89,0.2); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-family: 'Lora', serif; margin-top: 4px; display: block; }
 .edit-notes-ta { width: 100%; background: rgba(0,0,0,0.04); border: 1px solid rgba(0,0,0,0.08); border-radius: 10px; padding: 12px 14px; color: #1a1a1a; font-family: 'Lora', serif; font-size: 14px; line-height: 1.6; resize: none; min-height: 100px; outline: none; }
@@ -357,6 +359,30 @@ var pendingRecipe = null;
 // A subhead (e.g. Marinade, Icing) is stored in the ingredients list as a line starting with "## "
 function isHead(s) { return typeof s === 'string' && /^##(\s|$)/.test(s); }
 function headText(s) { return String(s).replace(/^##\s*/, ''); }
+
+// Up/down arrows on editable list rows (ingredients, subheads, method steps)
+function refreshMove(list) {
+  if (!list) return;
+  list.querySelectorAll('.edit-list-item').forEach(function(item) {
+    if (item.querySelector('.mv-wrap')) return;
+    var w = document.createElement('div'); w.className = 'mv-wrap';
+    w.innerHTML = '<button type="button" class="mv-btn" data-dir="up">&#9650;</button><button type="button" class="mv-btn" data-dir="down">&#9660;</button>';
+    var rm = item.querySelector('.rm-btn');
+    item.insertBefore(w, rm);
+  });
+  if (!list.dataset.mvBound) {
+    list.dataset.mvBound = '1';
+    list.addEventListener('click', function(e) {
+      var b = e.target.closest ? e.target.closest('.mv-btn') : null;
+      if (!b) return;
+      var item = b.closest('.edit-list-item');
+      if (!item) return;
+      if (b.dataset.dir === 'up' && item.previousElementSibling) item.parentNode.insertBefore(item, item.previousElementSibling);
+      else if (b.dataset.dir === 'down' && item.nextElementSibling) item.parentNode.insertBefore(item.nextElementSibling, item);
+      item.scrollIntoView({ block: 'nearest' });
+    });
+  }
+}
 
 try { recipes = JSON.parse(localStorage.getItem('recipes') || '[]'); } catch(e) { recipes = []; }
 try { categories = JSON.parse(localStorage.getItem('categories') || '[]'); } catch(e) { categories = []; }
@@ -599,6 +625,8 @@ function openManualEntry() {
     ta.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = (this.scrollHeight + 2) + 'px'; });
   });
 
+  refreshMove(document.getElementById('manIngList')); refreshMove(document.getElementById('manMethList'));
+
   document.getElementById('manAddHeadBtn').addEventListener('click', function() {
     var list = document.getElementById('manIngList');
     var div = document.createElement('div'); div.className = 'edit-list-item'; div.dataset.head = '1';
@@ -606,7 +634,7 @@ function openManualEntry() {
     div.querySelector('.rm-btn').addEventListener('click', function() { div.remove(); });
     var ta = div.querySelector('textarea');
     ta.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = (this.scrollHeight + 2) + 'px'; });
-    list.appendChild(div); ta.focus();
+    list.appendChild(div); refreshMove(list); ta.focus();
   });
 
   document.getElementById('manAddIngBtn').addEventListener('click', function() {
@@ -616,7 +644,7 @@ function openManualEntry() {
     div.querySelector('.rm-btn').addEventListener('click', function() { div.remove(); });
     var ta = div.querySelector('textarea');
     ta.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = (this.scrollHeight + 2) + 'px'; });
-    list.appendChild(div); ta.focus();
+    list.appendChild(div); refreshMove(list); ta.focus();
   });
 
   document.getElementById('manAddMethBtn').addEventListener('click', function() {
@@ -626,7 +654,7 @@ function openManualEntry() {
     div.querySelector('.rm-btn').addEventListener('click', function() { div.remove(); });
     var ta = div.querySelector('textarea');
     ta.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = (this.scrollHeight + 2) + 'px'; });
-    list.appendChild(div); ta.focus();
+    list.appendChild(div); refreshMove(list); ta.focus();
   });
 
   var manSourcePhoto = '';
@@ -1202,13 +1230,15 @@ function openEditScreen() {
     });
   }
 
+  refreshMove(document.getElementById('ingList')); refreshMove(document.getElementById('methList'));
   body.querySelectorAll('.rm-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
       var r2 = null;
       for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { r2 = recipes[i]; break; } }
       if (!r2) return;
       captureEditForm(r2);
-      var idx = parseInt(this.dataset.i);
+      var rowEl = this.closest('.edit-list-item');
+      var idx = Array.prototype.indexOf.call(rowEl.parentNode.children, rowEl);
       if (this.dataset.type === 'ing') r2.ingredients.splice(idx, 1);
       else r2.method.splice(idx, 1);
       openEditScreen();
