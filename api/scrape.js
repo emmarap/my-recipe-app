@@ -51,7 +51,7 @@ module.exports = async function handler(req, res) {
         max_tokens: 2000,
         messages: [{
           role: 'user',
-          content: 'Extract the recipe from this webpage text. If ingredients are grouped into sub-sections, list all ingredients together without the group labels. Return ONLY valid JSON, no markdown, no smart quotes:\n{"title":"Recipe name","author":"Author or empty string","servings":"4 or empty string","category":"Dinner","ingredients":["ingredient 1"],"method":["Step 1"],"notes":"Any tips or notes or empty string"}\n\nWebpage text:\n' + html
+          content: 'Extract the recipe from this webpage text. If the ingredients are split into labelled groups (e.g. Marinade, Icing, Sauce, For the salmon), keep the group label as its own entry in the ingredients array written as "## Label" (for example "## Marinade") immediately before the ingredients in that group. Do not put the label inside ingredient lines. If there are no groups, add no "## " entries. Write group labels in normal sentence case (for example "Vegetables", not "VEGETABLES"). Remove footnote markers such as superscript numbers or asterisks from ingredient text. Return ONLY valid JSON, no markdown, no smart quotes:\n{"title":"Recipe name","author":"Author or empty string","servings":"4 or empty string","category":"Dinner","ingredients":["## Group label if any","ingredient 1"],"method":["Step 1"],"notes":"Any tips or notes or empty string"}\n\nWebpage text:\n' + html
         }]
       })
     });
