@@ -85,8 +85,13 @@ module.exports = async function handler(req, res) {
       if (!recipe || !recipe.id) return res.status(400).json({ error: 'No recipe id' });
       const recipes = await getRecipes();
       const idx = recipes.findIndex(r => r.id === recipe.id);
-      if (idx !== -1) recipes[idx] = recipe;
-      else recipes.unshift(recipe);
+      if (idx !== -1) {
+        // The phone's local copy has no photos, so never let a save without photo fields wipe the stored ones
+        const existing = recipes[idx];
+        if (!('photo' in recipe) && existing.photo) recipe.photo = existing.photo;
+        if (!('sourcePhoto' in recipe) && existing.sourcePhoto) recipe.sourcePhoto = existing.sourcePhoto;
+        recipes[idx] = recipe;
+      } else recipes.unshift(recipe);
       await putRecipes(recipes);
       return res.status(200).json({ ok: true });
     }
