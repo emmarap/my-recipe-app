@@ -90,6 +90,7 @@ module.exports = async function handler(req, res) {
         const existing = recipes[idx];
         if (!('photo' in recipe) && existing.photo) recipe.photo = existing.photo;
         if (!('sourcePhoto' in recipe) && existing.sourcePhoto) recipe.sourcePhoto = existing.sourcePhoto;
+        if (!('sourcePhotos' in recipe) && existing.sourcePhotos) recipe.sourcePhotos = existing.sourcePhotos;
         recipes[idx] = recipe;
       } else recipes.unshift(recipe);
       await putRecipes(recipes);
