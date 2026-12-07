@@ -803,17 +803,22 @@ function pCleanName(line) {
   return t.trim();
 }
 function pShort(n) { var t = String(n).replace(/\s+/g, ' ').trim(); return t.length > 38 ? t.slice(0, 36) + '\u2026' : t; }
-var P_STAPLE_WORDS = ['salt','oil','vinegar','water','sugar','flour','cornflour','cornstarch','starch','yeast','baking','bicarb','bicarbonate','honey','syrup','vanilla','cocoa','oat','pasta','spaghetti','penne','fettuccine','linguine','macaroni','lasagne','noodle','vermicelli','rice','couscous','quinoa','breadcrumb','panko','stock','broth','bouillon','mayonnaise','mayo','ketchup','mustard','soy','tamari','oyster','hoisin','worcestershire','sriracha','sambal','tabasco','tahini','miso','butter','ghee','milk','cumin','paprika','sumac','turmeric','cinnamon','nutmeg','cardamom','allspice','saffron','cayenne','garam','masala','curry','chickpea','lentil','bay','sesame','pepper','peppercorn','sauce'];
+var P_STRONG_STAPLE = ['oil','vinegar','sauce','mayonnaise','mayo','ketchup','mustard','dressing','vinaigrette','relish','chutney','dukkah','tahini','miso','soy','tamari','oyster','hoisin','worcestershire','sriracha','sambal','tabasco','gochujang','harissa','pesto','salsa','salt','sugar','honey','syrup','stock','broth','bouillon','condiment'];
+var P_STAPLE_WORDS = ['salt','sugar','flour','cornflour','cornstarch','starch','yeast','baking','bicarb','bicarbonate','honey','syrup','vanilla','cocoa','oat','pasta','spaghetti','penne','fettuccine','linguine','macaroni','lasagne','noodle','vermicelli','orzo','farro','bulgur','buckwheat','barley','polenta','semolina','rice','couscous','quinoa','breadcrumb','panko','stock','broth','bouillon','butter','ghee','milk','cream','yoghurt','yogurt','egg','eggs','cheddar','parmesan','parmigiano','grana','pecorino','mozzarella','cumin','paprika','sumac','turmeric','cinnamon','nutmeg','cardamom','allspice','saffron','cayenne','garam','masala','curry','chickpea','lentil','bay','sesame','pepper','peppercorn','sauce'];
 var P_STAPLE_MARKERS = ['dried','dry','ground','powder','flake','canned','tinned','seed','passata','paste','puree','crushed'];
 var P_FRESH_MARKERS = ['fresh','leaf','leave','sprig','stalk'];
 function pIsStaple(name) {
   var toks = pTokens(name);
   function has(w) { return toks.indexOf(w) !== -1; }
+  function hasAny(arr) { return toks.some(function(w) { return arr.indexOf(w) !== -1; }); }
+  // Oils, sauces and other condiments count as pantry staples even when described as "fresh"
+  // (e.g. "fresh chilli oil"), so this check runs before the fresh-herb override below.
+  if (hasAny(P_STRONG_STAPLE)) return true;
   if (has('bay')) return true;
-  if (toks.some(function(w) { return P_FRESH_MARKERS.indexOf(w) !== -1; })) return false;
+  if (hasAny(P_FRESH_MARKERS)) return false;
   if (has('pepper') && !has('peppercorn') && toks.some(function(w) { return ['red','green','yellow','orange','bell','roasted','capsicum','chilli'].indexOf(w) !== -1; })) return false;
-  if (toks.some(function(w) { return P_STAPLE_MARKERS.indexOf(w) !== -1; })) return true;
-  return toks.some(function(w) { return P_STAPLE_WORDS.indexOf(w) !== -1; });
+  if (hasAny(P_STAPLE_MARKERS)) return true;
+  return hasAny(P_STAPLE_WORDS);
 }
 function pMatchRecipe(r, chips, staples) {
   var have = 0, missing = [], total = 0, usedChips = {};
