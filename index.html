@@ -2686,7 +2686,7 @@ function syncFromCloud() {
 // One-time fix: catch recipes still carrying a category/region name that was renamed
 // before rename-cascading existed (so the old name never got swapped on the recipes themselves).
 // Nothing is ever dropped here — a name that can't be matched to a current category/region is left exactly as-is.
-var STALE_PREFIX_RE = /^(mains?|sides?|starters?|entrees?|breakfast|lunch|dinner|dessert|desserts|baking|drinks?|sauces?|snacks?)\s*[-:]\s*/i;
+var STALE_PREFIX_RE = /^(mains?|sides?|starters?|entrees?|breakfast|lunch|dinner|dessert|desserts|baking|drinks?|sauces?|snacks?)\s*[-:‐‑‒–—−]\s*/i;
 function reconcileNames(usedList, currentList) {
   var lookup = {};
   currentList.forEach(function(c) { lookup[c.toLowerCase()] = c; });
