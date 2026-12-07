@@ -1074,6 +1074,27 @@ function planCleanName(name) {
   t = t.replace(/\s{2,}/g, ' ').trim();
   return t;
 }
+var PLAN_CATEGORY_ORDER = ['Fruit & veg', 'Bakery', 'Meat & poultry', 'Fish & seafood', 'Dairy & eggs', 'Frozen', 'Canned & jarred', 'Sauces & condiments', 'Baking', 'Grains & pasta', 'Herbs & spices', 'Other'];
+function planCategoryFor(name) {
+  var toks = pTokens(name);
+  function has(arr) { return toks.some(function(w) { return arr.indexOf(w) !== -1; }); }
+  var hasDriedMarker = has(['dried', 'ground', 'powder', 'flake', 'granulated']);
+  var hasFreshMarker = has(['fresh']);
+  if (has(['canned', 'tinned', 'jarred', 'can', 'cans'])) return 'Canned & jarred';
+  if (has(['frozen'])) return 'Frozen';
+  if (has(['sauce', 'mayonnaise', 'mayo', 'mustard', 'vinegar', 'dressing', 'relish', 'chutney', 'pesto', 'salsa', 'tahini', 'miso', 'marinade', 'gravy', 'gochujang', 'harissa', 'ketchup', 'honey', 'syrup', 'jam', 'stock', 'broth', 'bouillon', 'oil'])) return 'Sauces & condiments';
+  if (has(['flour', 'sugar', 'baking', 'bicarb', 'bicarbonate', 'yeast', 'cocoa', 'vanilla', 'cornflour', 'cornstarch', 'breadcrumb', 'panko', 'icing'])) return 'Baking';
+  if (has(['rice', 'pasta', 'noodle', 'spaghetti', 'penne', 'fettuccine', 'linguine', 'macaroni', 'lasagne', 'couscous', 'quinoa', 'barley', 'polenta', 'oat', 'orzo', 'farro', 'bulgur', 'semolina', 'vermicelli'])) return 'Grains & pasta';
+  if (has(['onion', 'garlic', 'ginger']) && hasDriedMarker) return 'Herbs & spices';
+  if (has(['basil', 'thyme', 'rosemary', 'parsley', 'coriander', 'cilantro', 'mint', 'dill', 'chive', 'sage', 'tarragon', 'oregano'])) return hasFreshMarker ? 'Fruit & veg' : 'Herbs & spices';
+  if (has(['cumin', 'paprika', 'cinnamon', 'turmeric', 'nutmeg', 'cardamom', 'allspice', 'saffron', 'cayenne', 'garam', 'masala', 'curry', 'sumac', 'salt', 'pepper', 'peppercorn', 'chilli', 'chili', 'spice'])) return 'Herbs & spices';
+  if (has(['milk', 'cream', 'yoghurt', 'yogurt', 'cheese', 'cheddar', 'parmesan', 'parmigiano', 'mozzarella', 'butter', 'egg', 'eggs', 'ghee', 'ricotta', 'mascarpone', 'buttermilk'])) return 'Dairy & eggs';
+  if (has(['bread', 'roll', 'bun', 'bagel', 'tortilla', 'pita', 'baguette', 'croissant', 'naan', 'pastry'])) return 'Bakery';
+  if (has(['chicken', 'beef', 'pork', 'lamb', 'turkey', 'bacon', 'sausage', 'mince', 'steak', 'veal', 'duck', 'ham', 'chorizo', 'prosciutto', 'meatball'])) return 'Meat & poultry';
+  if (has(['salmon', 'tuna', 'prawn', 'shrimp', 'fish', 'cod', 'snapper', 'barramundi', 'trout', 'crab', 'lobster', 'mussel', 'oyster', 'squid', 'calamari', 'anchovy', 'scallop', 'sardine'])) return 'Fish & seafood';
+  if (has(['potato', 'carrot', 'tomato', 'lettuce', 'spinach', 'kale', 'broccoli', 'broccolini', 'cauliflower', 'capsicum', 'zucchini', 'eggplant', 'mushroom', 'apple', 'banana', 'lemon', 'lime', 'orange', 'berry', 'strawberry', 'blueberry', 'avocado', 'cucumber', 'celery', 'pumpkin', 'corn', 'pea', 'bean', 'cabbage', 'leek', 'radish', 'beetroot', 'asparagus', 'pear', 'grape', 'mango', 'peach', 'plum', 'melon', 'pineapple', 'kiwi', 'fig', 'date', 'apricot', 'nectarine', 'cherry', 'onion', 'garlic', 'ginger'])) return 'Fruit & veg';
+  return 'Other';
+}
 function planGroupIngredients(recipesList) {
   var groups = {}, order = [];
   recipesList.forEach(function(r) {
@@ -1109,7 +1130,7 @@ function planGroupIngredients(recipesList) {
       var only = g.items[0];
       text = (only.amount ? only.amount + ' ' : '') + only.cleanName;
     }
-    return { text: text, key: k };
+    return { text: text, key: k, name: g.nameDisplay };
   });
 }
 function openPlanScreen() {
@@ -1146,22 +1167,35 @@ function renderPlanScreen() {
     });
   }
 
-  // Shopping list: ingredients from picked recipes, matching ones combined (e.g. "2 cups flour" + "3 cups flour" -> "5 cups flour") + manual items
-  var autoItems = planGroupIngredients(picked).map(function(it) { return { text: it.text, key: it.key, manual: false }; }).filter(function(it) { return !week.removedAuto[it.key]; });
-  var manualItems = week.manual.map(function(m, i) { return { text: m.text, key: 'manual:' + i, manual: true, idx: i }; });
+  // Shopping list: ingredients from picked recipes, matching ones combined (e.g. "2 cups flour" + "3 cups flour" -> "5 cups flour") + manual items, grouped by supermarket section
+  var autoItems = planGroupIngredients(picked).map(function(it) { return { text: it.text, key: it.key, name: it.name, manual: false }; }).filter(function(it) { return !week.removedAuto[it.key]; });
+  var manualItems = week.manual.map(function(m, i) { return { text: m.text, key: 'manual:' + i, name: planCleanName(m.text) || m.text, manual: true, idx: i }; });
   var allItems = autoItems.concat(manualItems);
   var sl = document.getElementById('planShopList');
   if (!allItems.length) {
     sl.innerHTML = '<div style="font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif;padding:6px 0">Add recipes or items to build your list.</div>';
   } else {
-    sl.innerHTML = allItems.map(function(it) {
-      var checked = it.manual ? !!week.manual[it.idx].checked : !!week.ticks[it.key];
-      return '<div class="plan-shop-row" data-key="' + it.key.replace(/"/g, '&quot;') + '" data-manual="' + (it.manual ? '1' : '0') + '" data-idx="' + (it.manual ? it.idx : '') + '" style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(0,0,0,0.05);cursor:pointer">' +
-        '<div class="plan-shop-check" style="width:20px;height:20px;border-radius:50%;border:2px solid #4a7c59;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:' + (checked ? '#4a7c59' : 'transparent') + '">' + (checked ? '<span style="color:#fff;font-size:12px">✓</span>' : '') + '</div>' +
-        '<div style="flex:1;font-size:14px;font-family:Lora,serif;color:' + (checked ? 'rgba(0,0,0,0.35)' : '#1a1a1a') + ';text-decoration:' + (checked ? 'line-through' : 'none') + '">' + String(it.text).replace(/</g, '&lt;') + '</div>' +
-        '<button class="plan-shop-rm" title="Remove from list" style="border:none;background:none;color:rgba(0,0,0,0.3);font-size:16px;cursor:pointer;padding:4px 6px">×</button>' +
-      '</div>';
-    }).join('');
+    var byCat = {};
+    allItems.forEach(function(it) {
+      var cat = planCategoryFor(it.text);
+      if (!byCat[cat]) byCat[cat] = [];
+      byCat[cat].push(it);
+    });
+    var html = '';
+    PLAN_CATEGORY_ORDER.forEach(function(cat) {
+      var items = byCat[cat];
+      if (!items || !items.length) return;
+      html += '<div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:18px 0 4px">' + cat + '</div>';
+      html += items.map(function(it) {
+        var checked = it.manual ? !!week.manual[it.idx].checked : !!week.ticks[it.key];
+        return '<div class="plan-shop-row" data-key="' + it.key.replace(/"/g, '&quot;') + '" data-manual="' + (it.manual ? '1' : '0') + '" data-idx="' + (it.manual ? it.idx : '') + '" style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(0,0,0,0.05);cursor:pointer">' +
+          '<div class="plan-shop-check" style="width:20px;height:20px;border-radius:50%;border:2px solid #4a7c59;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:' + (checked ? '#4a7c59' : 'transparent') + '">' + (checked ? '<span style="color:#fff;font-size:12px">✓</span>' : '') + '</div>' +
+          '<div style="flex:1;font-size:14px;font-family:Lora,serif;color:' + (checked ? 'rgba(0,0,0,0.35)' : '#1a1a1a') + ';text-decoration:' + (checked ? 'line-through' : 'none') + '">' + String(it.text).replace(/</g, '&lt;') + '</div>' +
+          '<button class="plan-shop-rm" title="Remove from list" style="border:none;background:none;color:rgba(0,0,0,0.3);font-size:16px;cursor:pointer;padding:4px 6px">×</button>' +
+        '</div>';
+      }).join('');
+    });
+    sl.innerHTML = html;
     sl.querySelectorAll('.plan-shop-row').forEach(function(row) {
       row.addEventListener('click', function(e) {
         if (e.target.closest && e.target.closest('.plan-shop-rm')) return;
