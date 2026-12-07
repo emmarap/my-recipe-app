@@ -11,7 +11,7 @@ function getSignatureKey(secret, date, region, service) {
   return sign(sign(sign(sign('AWS4' + secret, date), region), service), 'aws4_request');
 }
 
-function r2Request(method, key, body) {
+function r2Request(method, key, body, extraHeaders) {
   const accountId = process.env.R2_ACCOUNT_ID;
   const bucket = process.env.R2_BUCKET_NAME;
   const accessKey = process.env.R2_ACCESS_KEY_ID;
@@ -23,8 +23,15 @@ function r2Request(method, key, body) {
   const region = 'auto';
   const service = 's3';
   const bodyHash = crypto.createHash('sha256').update(body || '').digest('hex');
-  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${bodyHash}\nx-amz-date:${amzDate}\n`;
-  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+
+  extraHeaders = extraHeaders || {};
+  const extraKeys = Object.keys(extraHeaders).sort();
+
+  let canonicalHeaders = `host:${host}\n`;
+  for (const k of extraKeys) canonicalHeaders += `${k}:${extraHeaders[k]}\n`;
+  canonicalHeaders += `x-amz-content-sha256:${bodyHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = ['host', ...extraKeys, 'x-amz-content-sha256', 'x-amz-date'].join(';');
+
   const canonicalRequest = `${method}\n/${key}\n\n${canonicalHeaders}\n${signedHeaders}\n${bodyHash}`;
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
   const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${crypto.createHash('sha256').update(canonicalRequest).digest('hex')}`;
@@ -33,27 +40,62 @@ function r2Request(method, key, body) {
   const authorization = `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
   return new Promise((resolve, reject) => {
+    const headerMap = {};
+    for (const k of extraKeys) headerMap[k] = extraHeaders[k];
     const options = {
       hostname: host,
       path: `/${key}`,
       method,
-      headers: {
+      headers: Object.assign({
         'Host': host,
         'x-amz-date': amzDate,
         'x-amz-content-sha256': bodyHash,
         'Authorization': authorization,
-        ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {})
-      }
+      }, headerMap, (body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}))
     };
     const req = https.request(options, res => {
       let data = '';
       res.on('data', chunk => data += chunk);
-      res.on('end', () => resolve({ status: res.statusCode, body: data }));
+      res.on('end', () => resolve({ status: res.statusCode, body: data, headers: res.headers }));
     });
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
   });
+}
+
+async function getRegionsWithEtag() {
+  const res = await r2Request('GET', 'regions.json', '');
+  if (res.status === 404 || res.status === 403) return { regions: [], etag: null };
+  if (res.status !== 200) throw new Error('R2 GET failed: ' + res.status);
+  let data;
+  try { data = JSON.parse(res.body); } catch (e) { data = {}; }
+  return { regions: Array.isArray(data.regions) ? data.regions : [], etag: (res.headers && res.headers.etag) || null };
+}
+
+async function putRegionsConditional(regions, etag) {
+  const body = JSON.stringify({ regions });
+  const extraHeaders = etag ? { 'if-match': etag } : { 'if-none-match': '*' };
+  return r2Request('PUT', 'regions.json', body, extraHeaders);
+}
+
+// Retries against fresh data on a conflict, so two near-simultaneous writes
+// (e.g. a rename plus a recipe save that touches regions) don't clobber
+// each other.
+async function applyRegionsChange(mutate) {
+  const maxAttempts = 8;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const { regions, etag } = await getRegionsWithEtag();
+    const newRegions = mutate(regions);
+    const result = await putRegionsConditional(newRegions, etag);
+    if (result.status === 200) return newRegions;
+    if (result.status === 412 || result.status === 409) {
+      await new Promise(r => setTimeout(r, 60 + Math.floor(Math.random() * 140)));
+      continue;
+    }
+    throw new Error('R2 PUT failed: ' + result.status + ' ' + result.body.slice(0, 200));
+  }
+  throw new Error('R2 PUT failed after retrying due to repeated write conflicts');
 }
 
 module.exports = async function handler(req, res) {
@@ -64,17 +106,13 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
-      const r = await r2Request('GET', 'regions.json', '');
-      if (r.status === 404 || r.status === 403) return res.status(200).json({ regions: [] });
-      if (r.status !== 200) throw new Error('R2 GET failed: ' + r.status);
-      return res.status(200).json(JSON.parse(r.body));
+      const { regions } = await getRegionsWithEtag();
+      return res.status(200).json({ regions });
     }
     if (req.method === 'POST') {
       const { regions } = req.body || {};
       if (!Array.isArray(regions)) return res.status(400).json({ error: 'Invalid' });
-      const body = JSON.stringify({ regions });
-      const r = await r2Request('PUT', 'regions.json', body);
-      if (r.status !== 200) throw new Error('R2 PUT failed: ' + r.status);
+      await applyRegionsChange(function() { return regions; });
       return res.status(200).json({ ok: true });
     }
     return res.status(405).json({ error: 'Method not allowed' });
