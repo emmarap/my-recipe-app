@@ -110,8 +110,10 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .notes-ta::placeholder { color: rgba(0,0,0,0.15); }
 .notes-save-btn { margin-top: 10px; background: rgba(74,124,89,0.15); border: 1px solid rgba(74,124,89,0.3); color: #4a7c59; border-radius: 8px; padding: 8px 16px; font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
 .cat-chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
-.ext-cat-chip, .det-cat-chip { padding: 7px 14px; border-radius: 20px; border: 1px solid rgba(0,0,0,0.1); background: transparent; color: rgba(0,0,0,0.4); font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
+.ext-cat-chip, .det-cat-chip, .ext-region-chip, .det-region-chip { padding: 7px 14px; border-radius: 20px; border: 1px solid rgba(0,0,0,0.1); background: transparent; color: rgba(0,0,0,0.4); font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
 .ext-cat-chip.selected, .det-cat-chip.selected { background: #4a7c59; border-color: #4a7c59; color: #f8f8f6; font-weight: 500; }
+.ext-region-chip.selected, .det-region-chip.selected { background: #3a6ea5; border-color: #3a6ea5; color: #f8f8f6; font-weight: 500; }
+.region-badge { display: inline-block; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #3a6ea5; background: rgba(58,110,165,0.1); border-radius: 6px; padding: 3px 10px; margin-right: 6px; margin-bottom: 4px; }
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 50; display: none; align-items: flex-end; justify-content: center; }
 .modal-overlay.open { display: flex; }
 .modal-box { background: #ffffff; border-radius: 20px 20px 0 0; padding: 28px 24px 48px; width: 100%; max-width: 430px; }
@@ -378,11 +380,18 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
     <div style="font-size:10px;letter-spacing:0.25em;text-transform:uppercase;color:#4a7c59;font-weight:500;margin-bottom:4px">Filter by</div>
     <div style="font-family:'Cormorant Garant',serif;font-size:22px;font-weight:400">Categories</div>
   </div>
-  <div id="burgerCatList" style="flex:1;overflow-y:auto;padding:16px 0"></div>
+  <div style="flex:1;overflow-y:auto;padding:16px 0 0">
+    <div id="burgerCatList"></div>
+    <div style="padding:16px 24px 4px;margin-top:4px;border-top:1px solid rgba(0,0,0,0.06)">
+      <div style="font-size:10px;letter-spacing:0.25em;text-transform:uppercase;color:#3a6ea5;font-weight:500;padding-top:12px">Region</div>
+    </div>
+    <div id="burgerRegionList" style="padding-bottom:16px"></div>
+  </div>
   <div style="padding:16px 24px;border-top:1px solid rgba(0,0,0,0.06)">
     <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
     <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer;margin-bottom:8px">What can I make?</button>
     <button id="burgerAddCatBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px dashed rgba(74,124,89,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">+ Add Category</button>
+    <button id="burgerAddRegionBtn" style="width:100%;background:rgba(58,110,165,0.08);border:1px dashed rgba(58,110,165,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#3a6ea5;cursor:pointer;margin-bottom:8px">+ Add Region</button>
     <button id="burgerExportBtn" style="width:100%;background:rgba(0,0,0,0.03);border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:rgba(0,0,0,0.45);cursor:pointer">↓ Download all recipes</button>
   </div>
 </div>
@@ -442,6 +451,8 @@ var categories = [];
 var activeCategory = 'All';
 var activeTag = null;
 var homeView = 'all';
+var activeRegion = null;
+var regions = [];
 var ingredientSearchActive = false;
 var currentRecipeId = null;
 var currentImages = [];
@@ -573,6 +584,7 @@ function refreshMove(list) {
 
 try { recipes = JSON.parse(localStorage.getItem('recipes') || '[]'); } catch(e) { recipes = []; }
 try { categories = JSON.parse(localStorage.getItem('categories') || '[]'); } catch(e) { categories = []; }
+try { regions = JSON.parse(localStorage.getItem('regions') || '[]'); } catch(e) { regions = []; }
 
 function saveLocal() {
   // Photos live in the cloud and the photo cache, never in localStorage (it is tiny on phones)
@@ -584,6 +596,7 @@ function saveLocal() {
   try {
     localStorage.setItem('recipes', JSON.stringify(recipesForStorage));
     localStorage.setItem('categories', JSON.stringify(categories));
+    localStorage.setItem('regions', JSON.stringify(regions));
   } catch(e) {
     try { localStorage.removeItem('recipes'); } catch(e2) {}
   }
@@ -592,6 +605,7 @@ function saveLocal() {
 function persist() {
   saveLocal();
   syncCategoriesToCloud();
+  syncRegionsToCloud();
 }
 
 // Photo cache in IndexedDB so photos show instantly on later launches
@@ -659,6 +673,16 @@ function syncCategoriesToCloud() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ categories: categories })
+    }).catch(function() {});
+  } catch(e) {}
+}
+
+function syncRegionsToCloud() {
+  try {
+    fetch('/api/regions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ regions: regions })
     }).catch(function() {});
   } catch(e) {}
 }
@@ -769,6 +793,10 @@ function openManualEntry() {
     '<div class="cat-chips-wrap" style="margin-bottom:8px" id="manCatChips">' +
     categories.map(function(c) { return '<button class="det-cat-chip" data-cat="' + c + '">' + c + '</button>'; }).join('') +
     '</div>' +
+    '<div class="edit-field-label">Region</div>' +
+    '<div class="cat-chips-wrap" style="margin-bottom:8px" id="manRegionChips">' +
+    regions.map(function(reg) { return '<button class="det-region-chip" data-region="' + reg + '">' + reg + '</button>'; }).join('') +
+    '</div>' +
     '<div class="edit-field-label">Ingredients</div>' +
     '<div id="manIngList"><div class="edit-list-item"><textarea class="edit-list-ta" rows="1" placeholder="e.g. 2 cups flour"></textarea><button class="rm-btn" style="visibility:hidden">×</button></div></div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="add-item-btn" id="manAddIngBtn">+ Add ingredient</button><button class="add-item-btn" id="manAddHeadBtn">+ Add subhead</button></div>' +
@@ -809,6 +837,9 @@ function openManualEntry() {
   }
 
   body.querySelectorAll('.det-cat-chip').forEach(function(chip) {
+    chip.addEventListener('click', function() { this.classList.toggle('selected'); });
+  });
+  body.querySelectorAll('.det-region-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
 
@@ -906,6 +937,8 @@ function openManualEntry() {
     document.getElementById('manMethList').querySelectorAll('textarea').forEach(function(ta) { if (ta.value.trim()) method.push(ta.value.trim()); });
     var selectedCats = [];
     body.querySelectorAll('.det-cat-chip.selected').forEach(function(chip) { selectedCats.push(chip.dataset.cat); });
+    var selectedRegions = [];
+    body.querySelectorAll('.det-region-chip.selected').forEach(function(chip) { selectedRegions.push(chip.dataset.region); });
     var recipe = {
       title: title,
       author: document.getElementById('manAuthorInput').value.trim(),
@@ -914,6 +947,7 @@ function openManualEntry() {
       length: document.getElementById('manLengthInput') ? document.getElementById('manLengthInput').value : '',
       categories: selectedCats,
       category: selectedCats[0] || '',
+      regions: selectedRegions,
       ingredients: ingredients,
       method: method,
       notes: document.getElementById('manNotesInput').value,
@@ -1425,8 +1459,17 @@ document.getElementById('burgerAddCatBtn').addEventListener('click', function() 
   renderBurgerCats();
 });
 
+document.getElementById('burgerAddRegionBtn').addEventListener('click', function() {
+  var val = prompt('New region name:');
+  if (!val || !val.trim() || regions.indexOf(val.trim()) !== -1) return;
+  regions.push(val.trim());
+  persist();
+  renderBurgerRegions();
+});
+
 function openBurger() {
   renderBurgerCats();
+  renderBurgerRegions();
   var overlay = document.getElementById('burgerOverlay');
   var menu = document.getElementById('burgerMenu');
   overlay.style.display = 'block';
@@ -1463,6 +1506,7 @@ function renderBurgerCats() {
       if (e.target.dataset.del !== undefined) return;
       activeCategory = this.dataset.cat;
       activeTag = null;
+      activeRegion = null;
       homeView = 'all';
       closeBurger();
       setTimeout(function() { try { renderList(); } catch(ex) {} }, 300);
@@ -1476,6 +1520,49 @@ function renderBurgerCats() {
       categories.splice(idx, 1);
       persist();
       renderBurgerCats();
+      try { renderList(); } catch(ex) {}
+    });
+  });
+}
+
+function renderBurgerRegions() {
+  var list = document.getElementById('burgerRegionList');
+  if (!regions.length) {
+    list.innerHTML = '<div style="padding:4px 24px 12px;font-size:12px;color:rgba(0,0,0,0.25);font-family:Lora,serif">No regions yet — add one below</div>';
+    return;
+  }
+  var sortedRegions = regions.slice().sort(function(a, b) { return a.localeCompare(b); });
+  var html = '';
+  for (var i = 0; i < sortedRegions.length; i++) {
+    var realIdx = regions.indexOf(sortedRegions[i]);
+    var isActive = activeRegion === sortedRegions[i];
+    html += '<div class="burger-cat-item" data-region="' + sortedRegions[i] + '" data-i="' + realIdx + '" style="display:flex;align-items:center;justify-content:space-between;padding:14px 24px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.04)">' +
+      '<span style="font-family:Lora,serif;font-size:15px;' + (isActive ? 'color:#3a6ea5;font-weight:500' : 'color:#1a1a1a') + '">' + sortedRegions[i] + '</span>' +
+      '<div style="display:flex;align-items:center;gap:12px">' +
+      (isActive ? '<span style="color:#3a6ea5;font-size:18px">✓</span>' : '') +
+      '<button data-rdel="' + realIdx + '" style="background:none;border:none;color:rgba(220,80,60,0.4);font-size:18px;cursor:pointer;padding:0;line-height:1">×</button>' +
+      '</div></div>';
+  }
+  list.innerHTML = html;
+  list.querySelectorAll('.burger-cat-item[data-region]').forEach(function(item) {
+    item.addEventListener('click', function(e) {
+      if (e.target.dataset.rdel !== undefined) return;
+      activeRegion = this.dataset.region;
+      activeCategory = 'All';
+      activeTag = null;
+      homeView = 'all';
+      closeBurger();
+      setTimeout(function() { try { renderList(); } catch(ex) {} }, 300);
+    });
+  });
+  list.querySelectorAll('button[data-rdel]').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var idx = parseInt(this.dataset.rdel);
+      if (activeRegion === regions[idx]) activeRegion = null;
+      regions.splice(idx, 1);
+      persist();
+      renderBurgerRegions();
       try { renderList(); } catch(ex) {}
     });
   });
@@ -1621,6 +1708,7 @@ document.getElementById('cookPrevBtn').addEventListener('click', function() {
 document.getElementById('homeTitle').addEventListener('click', function() {
   activeCategory = 'All';
   activeTag = null;
+  activeRegion = null;
   homeView = 'all';
   ingredientSearchActive = false;
   document.getElementById('ingredientSearchBar').style.display = 'none';
@@ -1732,6 +1820,9 @@ function captureEditForm(r2) {
     var cats = [];
     document.getElementById('editBody').querySelectorAll('.det-cat-chip.selected').forEach(function(chip) { cats.push(chip.dataset.cat); });
     r2.categories = cats; r2.category = cats[0] || '';
+    var regs = [];
+    document.getElementById('editBody').querySelectorAll('.det-region-chip.selected').forEach(function(chip) { regs.push(chip.dataset.region); });
+    r2.regions = regs;
   } catch(e) {}
 }
 
@@ -1750,6 +1841,13 @@ function openEditScreen() {
   }).join('');
   var catSection = '<div class="edit-field-label">Categories</div><div class="cat-chips-wrap" style="margin-bottom:8px">' + catChips + '</div>' +
     '<button class="add-item-btn" id="editAddCatBtn" style="margin-bottom:4px">+ New category</button>';
+
+  var rRegions = Array.isArray(r.regions) ? r.regions : [];
+  var regionChips = regions.map(function(reg) {
+    return '<button class="det-region-chip' + (rRegions.indexOf(reg) !== -1 ? ' selected' : '') + '" data-region="' + reg + '">' + reg + '</button>';
+  }).join('');
+  var regionSection = '<div class="edit-field-label">Region</div><div class="cat-chips-wrap" style="margin-bottom:8px">' + regionChips + '</div>' +
+    '<button class="add-item-btn" id="editAddRegionBtn" style="margin-bottom:4px">+ New region</button>';
 
   var ingItems = r.ingredients.map(function(ing, idx) {
     if (isHead(ing)) return '<div class="edit-list-item" data-head="1"><textarea class="edit-list-ta" rows="1" placeholder="Subhead, e.g. Marinade" style="font-weight:600;color:#4a7c59;background:rgba(74,124,89,0.08)">' + headText(ing).replace(/</g, '&lt;') + '</textarea><button class="rm-btn" data-type="ing" data-i="' + idx + '">×</button></div>';
@@ -1800,6 +1898,7 @@ function openEditScreen() {
     '<input class="edit-title-input" id="editServingsInput" value="' + (r.servings || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="e.g. 4 or 4-6" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
     '<div class="edit-field-label">Source URL</div><input class="edit-title-input" id="editUrlInput" value="' + (r.url || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="https://..." type="url" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
     catSection +
+    regionSection +
     photoSection +
     '<div class="edit-field-label">Ingredients</div>' +
     '<div id="ingList">' + ingItems + '</div>' +
@@ -1822,6 +1921,9 @@ function openEditScreen() {
   });
 
   body.querySelectorAll('.det-cat-chip').forEach(function(chip) {
+    chip.addEventListener('click', function() { this.classList.toggle('selected'); });
+  });
+  body.querySelectorAll('.det-region-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
 
@@ -1859,7 +1961,24 @@ function openEditScreen() {
     editAddCatBtn.addEventListener('click', function() {
       var val = prompt('New category name:');
       if (!val || !val.trim() || categories.indexOf(val.trim()) !== -1) return;
+      var rc = null;
+      for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { rc = recipes[i]; break; } }
+      if (rc) captureEditForm(rc);
       categories.push(val.trim());
+      persist();
+      openEditScreen();
+    });
+  }
+
+  var editAddRegionBtn = document.getElementById('editAddRegionBtn');
+  if (editAddRegionBtn) {
+    editAddRegionBtn.addEventListener('click', function() {
+      var val = prompt('New region name:');
+      if (!val || !val.trim() || regions.indexOf(val.trim()) !== -1) return;
+      var rc = null;
+      for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { rc = recipes[i]; break; } }
+      if (rc) captureEditForm(rc);
+      regions.push(val.trim());
       persist();
       openEditScreen();
     });
@@ -1994,6 +2113,9 @@ function openEditScreen() {
     body.querySelectorAll('.det-cat-chip.selected').forEach(function(chip) { selected.push(chip.dataset.cat); });
     r2.categories = selected;
     r2.category = selected[0] || '';
+    var selectedRegions = [];
+    body.querySelectorAll('.det-region-chip.selected').forEach(function(chip) { selectedRegions.push(chip.dataset.region); });
+    r2.regions = selectedRegions;
     r2.ingredients = [];
     document.getElementById('ingList').querySelectorAll('.edit-list-item').forEach(function(item) {
       var v = item.querySelector('textarea').value.trim();
@@ -2028,6 +2150,14 @@ function buildCategories() {
       '</div>';
     var clearTagBtn = document.getElementById('clearTagBtn');
     if (clearTagBtn) clearTagBtn.addEventListener('click', function() { activeTag = null; try { renderList(); } catch(e) {} });
+  } else if (activeRegion) {
+    bar.style.display = 'flex';
+    bar.innerHTML = '<div style="display:flex;gap:8px;padding:12px 24px;align-items:center">' +
+      '<span style="font-size:11px;color:rgba(0,0,0,0.4);font-family:Lora,serif">Region:</span>' +
+      '<button style="background:#3a6ea5;color:#fff;border:none;border-radius:20px;padding:5px 12px;font-family:Lora,serif;font-size:12px;cursor:pointer" id="clearRegionBtn">' + activeRegion + ' ×</button>' +
+      '</div>';
+    var clearRegionBtn = document.getElementById('clearRegionBtn');
+    if (clearRegionBtn) clearRegionBtn.addEventListener('click', function() { activeRegion = null; try { renderList(); } catch(e) {} });
   } else {
     bar.style.display = 'none';
     bar.innerHTML = '';
@@ -2106,6 +2236,7 @@ function renderCategoryBrowser() {
     row.addEventListener('click', function() {
       activeCategory = this.dataset.cat;
       activeTag = null;
+      activeRegion = null;
       homeView = 'all';
       renderList();
     });
@@ -2134,6 +2265,7 @@ function renderTagBrowser() {
     chip.addEventListener('click', function() {
       activeTag = this.dataset.tag;
       activeCategory = 'All';
+      activeRegion = null;
       homeView = 'all';
       renderList();
     });
@@ -2161,7 +2293,8 @@ function renderList() {
       return re.test(ing);
     });
     var matchTag = !activeTag || (r.tags || []).indexOf(activeTag) !== -1;
-    return matchCat && matchQ && matchTag && matchIng;
+    var matchRegion = !activeRegion || (Array.isArray(r.regions) ? r.regions : []).indexOf(activeRegion) !== -1;
+    return matchCat && matchQ && matchTag && matchRegion && matchIng;
   });
   if (!filtered.length) {
     list.innerHTML = '<div class="empty-state"><div class="empty-icon">📖</div><div class="empty-title">' + (recipes.length ? 'No matches' : 'No recipes yet') + '</div><div class="empty-sub">' + (recipes.length ? 'Try a different category' : 'Tap + to scan your first recipe') + '</div></div>';
@@ -2215,6 +2348,8 @@ function openRecipe(id) {
   var methHtml = r.method.map(function(s, i) { return '<div class="method-row"><div class="step-num">0' + (i + 1) + '</div><div class="step-text">' + s + '</div></div>'; }).join('');
   var rCatTags = Array.isArray(r.categories) && r.categories.length ? r.categories : (r.category ? [r.category] : []);
   var catSection = rCatTags.length ? '<div style="margin-bottom:16px">' + rCatTags.map(function(c) { return '<span style="display:inline-block;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:#4a7c59;background:rgba(74,124,89,0.1);border-radius:6px;padding:3px 10px;margin-right:6px;margin-bottom:4px">' + c + '</span>'; }).join('') + '</div>' : '';
+  var rRegionTags = Array.isArray(r.regions) ? r.regions : [];
+  var regionSection = rRegionTags.length ? '<div style="margin-bottom:16px">' + rRegionTags.map(function(reg) { return '<span class="region-badge">' + reg + '</span>'; }).join('') + '</div>' : '';
   var notesVal = r.notes || '';
   var rTags = r.tags && r.tags.length ? r.tags : [];
   var tagsHtml = rTags.length ? '<div style="margin-bottom:20px">' + rTags.map(function(t) { return '<span class="tag-chip" data-tag="' + t + '">' + t + '</span>'; }).join('') + '</div>' : '';
@@ -2222,7 +2357,7 @@ function openRecipe(id) {
   document.getElementById('detailBody').innerHTML = ''  +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Ingredients</div><div class="detail-section-line"></div></div>' + ingHtml + '</div>' +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Method</div><div class="detail-section-line"></div></div>' + methHtml + '</div>' +
-    notesSection + catSection + tagsHtml +
+    notesSection + catSection + regionSection + tagsHtml +
     (detailSrcPhotos.length ? '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Original Recipe</div><div class="detail-section-line"></div></div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">' + detailSrcPhotos.map(function(p, i) { return '<img src="' + p + '" class="sourcePhotoThumb" data-i="' + i + '" style="width:' + (detailSrcPhotos.length > 1 ? '120px;height:120px;object-fit:cover' : '100%;height:auto') + ';border-radius:10px;display:block;cursor:pointer;flex-shrink:0">'; }).join('') + '</div></div>' : '');
 
   // Wire favourite button
@@ -2260,7 +2395,7 @@ function openRecipe(id) {
     });
   }
   document.querySelectorAll('#detailBody .tag-chip[data-tag]').forEach(function(chip) {
-    chip.addEventListener('click', function() { activeTag = this.dataset.tag; homeView = 'all'; showScreen('homeScreen'); });
+    chip.addEventListener('click', function() { activeTag = this.dataset.tag; activeCategory = 'All'; activeRegion = null; homeView = 'all'; showScreen('homeScreen'); });
   });
   showScreen('detailScreen');
 }
@@ -2379,10 +2514,18 @@ function showExtracted(r, containerId) {
     return '<button class="ext-cat-chip' + (rCats.indexOf(c) !== -1 ? ' selected' : '') + '" data-cat="' + c + '">' + c + '</button>';
   }).join('');
   var catHtml = categories.length ? '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Categories</div><div class="cat-chips-wrap">' + catChips + '</div></div>' : '';
+  var rRegions = Array.isArray(r.regions) ? r.regions : [];
+  var regionChips = regions.map(function(reg) {
+    return '<button class="ext-region-chip' + (rRegions.indexOf(reg) !== -1 ? ' selected' : '') + '" data-region="' + reg + '">' + reg + '</button>';
+  }).join('');
+  var regionHtml = regions.length ? '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Region</div><div class="cat-chips-wrap">' + regionChips + '</div></div>' : '';
   var ingHtml = r.ingredients.map(function(ing) { if (isHead(ing)) return '<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:12px 0 2px">' + headText(ing) + '</div>'; return '<div class="ext-item" style="color:#1a1a1a">· ' + ing + '</div>'; }).join('');
   var methHtml = r.method.map(function(s, i) { return '<div class="ext-item" style="color:#1a1a1a">' + (i + 1) + '. ' + s + '</div>'; }).join('');
-  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div>' + catHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
+  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div>' + catHtml + regionHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
   document.querySelectorAll('.ext-cat-chip').forEach(function(chip) {
+    chip.addEventListener('click', function() { this.classList.toggle('selected'); });
+  });
+  document.querySelectorAll('.ext-region-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
   var saveBtn = document.getElementById('saveBtn');
@@ -2397,7 +2540,9 @@ function saveRecipe() {
   if (!pendingRecipe) return;
   var selectedCats = [];
   document.querySelectorAll('.ext-cat-chip.selected').forEach(function(chip) { selectedCats.push(chip.dataset.cat); });
-  var recipe = { title: pendingRecipe.title, categories: selectedCats, category: selectedCats[0] || '', ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: [], author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
+  var selectedRegions = [];
+  document.querySelectorAll('.ext-region-chip.selected').forEach(function(chip) { selectedRegions.push(chip.dataset.region); });
+  var recipe = { title: pendingRecipe.title, categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: [], author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
   pendingRecipe = null;
   recipes.unshift(recipe);
   persist();
@@ -2434,6 +2579,15 @@ function syncFromCloud() {
       if (data.categories && data.categories.length) {
         categories = data.categories;
         localStorage.setItem('categories', JSON.stringify(categories));
+        try { renderList(); } catch(e) {}
+      }
+    }).catch(function() {});
+  } catch(e) {}
+  try {
+    fetch('/api/regions').then(function(r) { return r.json(); }).then(function(data) {
+      if (data.regions && data.regions.length) {
+        regions = data.regions;
+        localStorage.setItem('regions', JSON.stringify(regions));
         try { renderList(); } catch(e) {}
       }
     }).catch(function() {});
