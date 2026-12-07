@@ -1064,6 +1064,16 @@ function planParseQty(text) {
   if (unitMatch) { unit = unitMatch[1]; restAfterUnit = unitMatch[2]; }
   return { qty: qty, unit: unit, rest: restAfterUnit.trim() };
 }
+function planCleanName(name) {
+  var PREP_RE = /\b(at room temperature|room temperature|if desired|as needed|for serving|for garnish|for topping|for drizzling|for dusting|for greasing|for frying|for decoration|to garnish|to serve|to taste|lightly beaten|finely chopped|finely diced|finely sliced|finely grated|roughly chopped|coarsely chopped|thinly sliced|thickly sliced|freshly grated|freshly squeezed|washed and dried|patted dry|beaten|chopped|diced|sliced|minced|crushed|grated|shredded|peeled|zested|juiced|melted|softened|cubed|halved|quartered|torn|crumbled|mashed|whisked|sifted|drained|rinsed|trimmed|deveined|seeded|cored|stemmed|julienned|pitted|skinned|boned|dried|optional)\b/gi;
+  var t = String(name).replace(/\([^)]*\)/g, ' ');
+  t = t.replace(PREP_RE, ' ');
+  t = t.replace(/\s*,\s*,/g, ',');
+  t = t.replace(/^\s*,\s*/, '');
+  t = t.replace(/\s*,\s*$/, '');
+  t = t.replace(/\s{2,}/g, ' ').trim();
+  return t;
+}
 function planGroupIngredients(recipesList) {
   var groups = {}, order = [];
   recipesList.forEach(function(r) {
@@ -1071,18 +1081,19 @@ function planGroupIngredients(recipesList) {
       if (isHead(ing) || !String(ing).trim()) return;
       var text = String(ing).trim();
       var parsed = planParseQty(text);
-      var name, amount;
+      var rawName, amount;
       if (parsed && parsed.rest) {
-        name = parsed.rest;
+        rawName = parsed.rest;
         var idx = text.lastIndexOf(parsed.rest);
         amount = idx >= 0 ? text.slice(0, idx).trim() : '';
       } else {
-        name = text; amount = '';
+        rawName = text; amount = '';
       }
-      var nameKey = pTokens(name).join(' ');
+      var cleanName = planCleanName(rawName) || rawName;
+      var nameKey = pTokens(cleanName).join(' ');
       var gKey = nameKey ? ('n:' + nameKey) : ('t:' + planKeyFor(text));
-      if (!groups[gKey]) { groups[gKey] = { items: [], nameDisplay: name }; order.push(gKey); }
-      groups[gKey].items.push({ amount: amount, full: text });
+      if (!groups[gKey]) { groups[gKey] = { items: [], nameDisplay: cleanName }; order.push(gKey); }
+      groups[gKey].items.push({ amount: amount, cleanName: cleanName });
     });
   });
   return order.map(function(k) {
@@ -1093,14 +1104,14 @@ function planGroupIngredients(recipesList) {
       var nameDisp = g.nameDisplay.charAt(0).toUpperCase() + g.nameDisplay.slice(1);
       text = nameDisp + ' (' + amts.join(', ') + ')';
     } else if (g.items.length > 1) {
-      text = g.items.map(function(it) { return it.full; }).join('; ');
+      text = g.items.map(function(it) { return (it.amount ? it.amount + ' ' : '') + it.cleanName; }).join('; ');
     } else {
-      text = g.items[0].full;
+      var only = g.items[0];
+      text = (only.amount ? only.amount + ' ' : '') + only.cleanName;
     }
     return { text: text, key: k };
   });
 }
-
 function openPlanScreen() {
   showScreen('planScreen');
   renderPlanScreen();
