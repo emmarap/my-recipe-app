@@ -1111,6 +1111,10 @@ function openEditScreen() {
   for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { r = recipes[i]; break; } }
   if (!r) return;
 
+  // If this form is already on screen for this recipe, keep whatever has been typed so far
+  var eb = document.getElementById('editBody'), es = document.getElementById('editScreen');
+  if (eb && es && !es.classList.contains('hidden') && eb.dataset.rid === String(r.id)) captureEditForm(r);
+
   var rCats = Array.isArray(r.categories) ? r.categories : (r.category ? [r.category] : []);
   var catChips = categories.map(function(c) {
     return '<button class="det-cat-chip' + (rCats.indexOf(c) !== -1 ? ' selected' : '') + '" data-cat="' + c + '">' + c + '</button>';
@@ -1150,6 +1154,7 @@ function openEditScreen() {
   }
 
   var body = document.getElementById('editBody');
+  body.dataset.rid = String(r.id);
   body.innerHTML =
     '<div class="edit-field-label" style="margin-top:0">Title</div>' +
     '<input class="edit-title-input" id="editTitleInput" value="' + safeTitle + '">' +
