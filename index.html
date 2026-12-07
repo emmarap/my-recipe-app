@@ -2202,11 +2202,26 @@ function renderCatModal() {
   list.querySelectorAll('.modal-cat-edit').forEach(function(input) {
     input.addEventListener('change', function() {
       var idx = parseInt(this.dataset.i);
+      var oldName = categories[idx];
       var newName = this.value.trim();
-      if (!newName) return;
-      if (activeCategory === categories[idx]) activeCategory = newName;
-      categories[idx] = newName;
+      if (!newName || newName === oldName) return;
+      var dupIdx = categories.indexOf(newName);
+      if (dupIdx !== -1 && dupIdx !== idx) categories.splice(idx, 1);
+      else categories[idx] = newName;
+      if (activeCategory === oldName) activeCategory = newName;
+      recipes.forEach(function(r) {
+        var cs = Array.isArray(r.categories) ? r.categories.slice() : (r.category ? [r.category] : []);
+        var ci = cs.indexOf(oldName);
+        if (ci !== -1) {
+          cs.splice(ci, 1);
+          if (cs.indexOf(newName) === -1) cs.push(newName);
+          r.categories = cs;
+          r.category = cs[0] || '';
+          saveToCloud(r);
+        }
+      });
       persist();
+      renderCatModal();
       try { renderBurgerCats(); } catch(e) {}
       try { renderList(); } catch(e) {}
     });
@@ -2249,11 +2264,25 @@ function renderRegionModal() {
   list.querySelectorAll('.modal-cat-edit').forEach(function(input) {
     input.addEventListener('change', function() {
       var idx = parseInt(this.dataset.i);
+      var oldName = regions[idx];
       var newName = this.value.trim();
-      if (!newName) return;
-      if (activeRegion === regions[idx]) activeRegion = newName;
-      regions[idx] = newName;
+      if (!newName || newName === oldName) return;
+      var dupIdx = regions.indexOf(newName);
+      if (dupIdx !== -1 && dupIdx !== idx) regions.splice(idx, 1);
+      else regions[idx] = newName;
+      if (activeRegion === oldName) activeRegion = newName;
+      recipes.forEach(function(r) {
+        var rs = Array.isArray(r.regions) ? r.regions.slice() : [];
+        var ri = rs.indexOf(oldName);
+        if (ri !== -1) {
+          rs.splice(ri, 1);
+          if (rs.indexOf(newName) === -1) rs.push(newName);
+          r.regions = rs;
+          saveToCloud(r);
+        }
+      });
       persist();
+      renderRegionModal();
       try { renderBurgerRegions(); } catch(e) {}
       try { renderList(); } catch(e) {}
     });
