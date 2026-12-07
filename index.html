@@ -114,7 +114,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .ext-cat-chip.selected, .det-cat-chip.selected { background: #4a7c59; border-color: #4a7c59; color: #f8f8f6; font-weight: 500; }
 .ext-region-chip.selected, .det-region-chip.selected { background: #3a6ea5; border-color: #3a6ea5; color: #f8f8f6; font-weight: 500; }
 .region-badge { display: inline-block; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #3a6ea5; background: rgba(58,110,165,0.1); border-radius: 6px; padding: 3px 10px; margin-right: 6px; margin-bottom: 4px; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 50; display: none; align-items: flex-end; justify-content: center; }
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 70; display: none; align-items: flex-end; justify-content: center; }
 .modal-overlay.open { display: flex; }
 .modal-box { background: #ffffff; border-radius: 20px 20px 0 0; padding: 28px 24px 48px; width: 100%; max-width: 430px; }
 .modal-box h3 { font-family: 'Cormorant Garant', serif; font-size: 20px; font-weight: 400; margin-bottom: 20px; }
@@ -390,8 +390,8 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   <div style="padding:16px 24px;border-top:1px solid rgba(0,0,0,0.06)">
     <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
     <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer;margin-bottom:8px">What can I make?</button>
-    <button id="burgerAddCatBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px dashed rgba(74,124,89,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">+ Add Category</button>
-    <button id="burgerAddRegionBtn" style="width:100%;background:rgba(58,110,165,0.08);border:1px dashed rgba(58,110,165,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#3a6ea5;cursor:pointer;margin-bottom:8px">+ Add Region</button>
+    <button id="burgerAddCatBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px dashed rgba(74,124,89,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">Manage Categories</button>
+    <button id="burgerAddRegionBtn" style="width:100%;background:rgba(58,110,165,0.08);border:1px dashed rgba(58,110,165,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#3a6ea5;cursor:pointer;margin-bottom:8px">Manage Regions</button>
     <button id="burgerExportBtn" style="width:100%;background:rgba(0,0,0,0.03);border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:rgba(0,0,0,0.45);cursor:pointer">↓ Download all recipes</button>
   </div>
 </div>
@@ -420,6 +420,16 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
     <input class="modal-input" id="newCatInput" placeholder="New category name…">
     <button class="modal-add-btn" id="addCatBtn">Add Category</button>
     <button class="modal-done-btn" id="catDoneBtn">Done</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="regionModal">
+  <div class="modal-box">
+    <h3>My Regions</h3>
+    <div id="regionModalList"></div>
+    <input class="modal-input" id="newRegionInput" placeholder="New region name… e.g. Japanese">
+    <button class="modal-add-btn" id="addRegionBtn" style="background:#3a6ea5">Add Region</button>
+    <button class="modal-done-btn" id="regionDoneBtn">Done</button>
   </div>
 </div>
 
@@ -1452,19 +1462,15 @@ document.getElementById('burgerExportBtn').addEventListener('click', function() 
   } catch(e) { alert('Export failed: ' + e.message); }
 });
 document.getElementById('burgerAddCatBtn').addEventListener('click', function() {
-  var val = prompt('New category name:');
-  if (!val || !val.trim() || categories.indexOf(val.trim()) !== -1) return;
-  categories.push(val.trim());
-  persist();
-  renderBurgerCats();
+  closeBurger();
+  renderCatModal();
+  document.getElementById('catModal').classList.add('open');
 });
 
 document.getElementById('burgerAddRegionBtn').addEventListener('click', function() {
-  var val = prompt('New region name:');
-  if (!val || !val.trim() || regions.indexOf(val.trim()) !== -1) return;
-  regions.push(val.trim());
-  persist();
-  renderBurgerRegions();
+  closeBurger();
+  renderRegionModal();
+  document.getElementById('regionModal').classList.add('open');
 });
 
 function openBurger() {
@@ -1626,6 +1632,11 @@ document.getElementById('scanBtn').addEventListener('click', scanRecipe);
 document.getElementById('addCatBtn').addEventListener('click', addCategory);
 document.getElementById('catDoneBtn').addEventListener('click', function() {
   document.getElementById('catModal').classList.remove('open');
+  try { renderList(); } catch(e) { console.error(e); }
+});
+document.getElementById('addRegionBtn').addEventListener('click', addRegion);
+document.getElementById('regionDoneBtn').addEventListener('click', function() {
+  document.getElementById('regionModal').classList.remove('open');
   try { renderList(); } catch(e) { console.error(e); }
 });
 
@@ -2182,6 +2193,8 @@ function renderCatModal() {
       categories.splice(idx, 1);
       persist();
       renderCatModal();
+      try { renderBurgerCats(); } catch(e) {}
+      try { renderList(); } catch(e) {}
     });
   });
   list.querySelectorAll('.modal-cat-edit').forEach(function(input) {
@@ -2192,6 +2205,8 @@ function renderCatModal() {
       if (activeCategory === categories[idx]) activeCategory = newName;
       categories[idx] = newName;
       persist();
+      try { renderBurgerCats(); } catch(e) {}
+      try { renderList(); } catch(e) {}
     });
   });
 }
@@ -2203,6 +2218,55 @@ function addCategory() {
   persist();
   document.getElementById('newCatInput').value = '';
   renderCatModal();
+  try { renderBurgerCats(); } catch(e) {}
+  try { renderList(); } catch(e) {}
+}
+
+function renderRegionModal() {
+  var list = document.getElementById('regionModalList');
+  if (!regions.length) {
+    list.innerHTML = '<div style="font-size:13px;color:rgba(0,0,0,0.25);padding:8px 0 16px">No regions yet — add one below</div>';
+    return;
+  }
+  var html = '';
+  for (var i = 0; i < regions.length; i++) {
+    html += '<div class="modal-cat-row"><input class="modal-cat-edit" data-i="' + i + '" value="' + regions[i] + '" style="flex:1;background:transparent;border:none;font-family:Lora,serif;font-size:14px;color:#1a1a1a;outline:none;padding:0"><button class="modal-cat-del" data-i="' + i + '">×</button></div>';
+  }
+  list.innerHTML = html;
+  list.querySelectorAll('.modal-cat-del').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var idx = parseInt(this.dataset.i);
+      if (activeRegion === regions[idx]) activeRegion = null;
+      regions.splice(idx, 1);
+      persist();
+      renderRegionModal();
+      try { renderBurgerRegions(); } catch(e) {}
+      try { renderList(); } catch(e) {}
+    });
+  });
+  list.querySelectorAll('.modal-cat-edit').forEach(function(input) {
+    input.addEventListener('change', function() {
+      var idx = parseInt(this.dataset.i);
+      var newName = this.value.trim();
+      if (!newName) return;
+      if (activeRegion === regions[idx]) activeRegion = newName;
+      regions[idx] = newName;
+      persist();
+      try { renderBurgerRegions(); } catch(e) {}
+      try { renderList(); } catch(e) {}
+    });
+  });
+}
+
+function addRegion() {
+  var val = document.getElementById('newRegionInput').value.trim();
+  if (!val || regions.indexOf(val) !== -1) return;
+  regions.push(val);
+  persist();
+  document.getElementById('newRegionInput').value = '';
+  renderRegionModal();
+  try { renderBurgerRegions(); } catch(e) {}
+  try { renderList(); } catch(e) {}
 }
 
 function renderHomeTabs() {
