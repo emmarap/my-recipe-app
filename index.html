@@ -166,6 +166,25 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   <div class="recipe-list" id="recipeList"></div>
 </div>
 
+<div class="screen hidden" id="pantryScreen" style="background:#f8f8f6">
+  <div class="scan-header">
+    <button class="back-btn" id="pantryBackBtn">&larr;</button>
+    <div class="scan-header-text">
+      <div class="scan-label">What can I make?</div>
+      <h2>Ingredients you have</h2>
+    </div>
+  </div>
+  <div style="padding:16px 20px;overflow-y:auto;flex:1">
+    <div style="display:flex;gap:8px">
+      <input class="search-input" id="pantryInput" type="text" placeholder="e.g. chicken, potatoes, lemon" style="flex:1;padding-left:14px" autocapitalize="none" autocomplete="off">
+      <button class="add-item-btn" id="pantryAddBtn" style="margin:0">Add</button>
+    </div>
+    <div id="pantryChips" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px"></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(0,0,0,0.5);margin:10px 0 4px"><input type="checkbox" id="pantryStaples" checked> Assume I have pantry staples (spices, oils, sauces, pasta, rice, canned goods, butter, milk)</label>
+    <div id="pantryResults"></div>
+  </div>
+</div>
+
 <div class="screen hidden" id="newScreen" style="background:#f8f8f6">
   <div class="scan-header">
     <button class="back-btn" id="newBackBtn">←</button>
@@ -303,6 +322,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   </div>
   <div id="burgerCatList" style="flex:1;overflow-y:auto;padding:16px 0"></div>
   <div style="padding:16px 24px;border-top:1px solid rgba(0,0,0,0.06)">
+    <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer;margin-bottom:8px">What can I make?</button>
     <button id="burgerAddCatBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px dashed rgba(74,124,89,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">+ Add Category</button>
     <button id="burgerExportBtn" style="width:100%;background:rgba(0,0,0,0.03);border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:rgba(0,0,0,0.45);cursor:pointer">↓ Download all recipes</button>
   </div>
@@ -754,6 +774,119 @@ function openManualEntry() {
 
   showScreen('manualScreen');
 }
+
+
+// ---- What can I make? (match recipes against ingredients you have) ----
+var pantryItems = [];
+try { pantryItems = JSON.parse(localStorage.getItem('pantryItems') || '[]'); if (!Array.isArray(pantryItems)) pantryItems = []; } catch(e) { pantryItems = []; }
+function pEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+function pSing(w) {
+  if (w.length > 3) {
+    if (/ies$/.test(w)) return w.slice(0, -3) + 'y';
+    if (/(ses|xes|ches|shes|oes)$/.test(w)) return w.slice(0, -2);
+    if (/s$/.test(w) && !/ss$/.test(w)) return w.slice(0, -1);
+  }
+  return w;
+}
+function pTokens(s) { return String(s).toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean).map(pSing); }
+function pCleanName(line) {
+  var t = String(line).toLowerCase().replace(/\([^)]*\)/g, ' ');
+  var prev;
+  do {
+    prev = t;
+    t = t.replace(/^[\s\d\/.¼-¾⅐-⅞\-–x+]+/, '');
+    t = t.replace(/^(kg|g|grams?|ml|l|litres?|cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|lbs?|pinch|handful|bunch|cloves?|cans?|large|medium|small|of)\b\.?\s*/, '');
+  } while (t !== prev);
+  return t.trim();
+}
+function pShort(n) { var t = String(n).replace(/\s+/g, ' ').trim(); return t.length > 38 ? t.slice(0, 36) + '\u2026' : t; }
+var P_STAPLE_WORDS = ['salt','oil','vinegar','water','sugar','flour','cornflour','cornstarch','starch','yeast','baking','bicarb','bicarbonate','honey','syrup','vanilla','cocoa','oat','pasta','spaghetti','penne','fettuccine','linguine','macaroni','lasagne','noodle','vermicelli','rice','couscous','quinoa','breadcrumb','panko','stock','broth','bouillon','mayonnaise','mayo','ketchup','mustard','soy','tamari','oyster','hoisin','worcestershire','sriracha','sambal','tabasco','tahini','miso','butter','ghee','milk','cumin','paprika','sumac','turmeric','cinnamon','nutmeg','cardamom','allspice','saffron','cayenne','garam','masala','curry','chickpea','lentil','bay','sesame','pepper','peppercorn','sauce'];
+var P_STAPLE_MARKERS = ['dried','dry','ground','powder','flake','canned','tinned','seed','passata','paste','puree','crushed'];
+var P_FRESH_MARKERS = ['fresh','leaf','leave','sprig','stalk'];
+function pIsStaple(name) {
+  var toks = pTokens(name);
+  function has(w) { return toks.indexOf(w) !== -1; }
+  if (has('bay')) return true;
+  if (toks.some(function(w) { return P_FRESH_MARKERS.indexOf(w) !== -1; })) return false;
+  if (has('pepper') && !has('peppercorn') && toks.some(function(w) { return ['red','green','yellow','orange','bell','roasted','capsicum','chilli'].indexOf(w) !== -1; })) return false;
+  if (toks.some(function(w) { return P_STAPLE_MARKERS.indexOf(w) !== -1; })) return true;
+  return toks.some(function(w) { return P_STAPLE_WORDS.indexOf(w) !== -1; });
+}
+function pMatchRecipe(r, chips, staples) {
+  var have = 0, missing = [], total = 0, usedChips = {};
+  (r.ingredients || []).forEach(function(ing) {
+    if (isHead(ing) || !String(ing).trim()) return;
+    var name = pCleanName(ing);
+    if (!name) return;
+    total++;
+    var toks = pTokens(name), ok = false;
+    for (var c = 0; c < chips.length; c++) {
+      var ct = chips[c].tokens;
+      if (ct.length && ct.every(function(w) { return toks.indexOf(w) !== -1; })) { ok = true; usedChips[c] = true; break; }
+    }
+    if (staples && pIsStaple(name)) { total--; return; }
+    if (ok) have++; else missing.push(pShort(name));
+  });
+  return { have: have, total: total, missing: missing, chipHits: Object.keys(usedChips).length };
+}
+function savePantry() { try { localStorage.setItem('pantryItems', JSON.stringify(pantryItems)); } catch(e) {} }
+function renderPantry() {
+  var chipsEl = document.getElementById('pantryChips');
+  chipsEl.innerHTML = '';
+  pantryItems.forEach(function(it, i) {
+    var c = document.createElement('span');
+    c.style.cssText = 'display:inline-flex;align-items:center;gap:6px;background:rgba(74,124,89,0.12);color:#2f5a3f;border-radius:14px;padding:5px 6px 5px 11px;font-size:13px;font-family:Lora,serif';
+    c.appendChild(document.createTextNode(it));
+    var x = document.createElement('button');
+    x.textContent = '×'; x.style.cssText = 'border:none;background:none;color:#2f5a3f;font-size:16px;cursor:pointer;padding:0 4px;line-height:1';
+    x.addEventListener('click', function() { pantryItems.splice(i, 1); savePantry(); renderPantry(); });
+    c.appendChild(x); chipsEl.appendChild(c);
+  });
+  var out = document.getElementById('pantryResults');
+  if (!pantryItems.length) { out.innerHTML = '<div style="margin-top:28px;text-align:center;font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif">Add what you have and your matching recipes will show here.</div>'; return; }
+  var chips = pantryItems.map(function(it) { return { tokens: pTokens(it) }; });
+  var staples = document.getElementById('pantryStaples').checked;
+  var rows = [];
+  recipes.forEach(function(r) {
+    var m = pMatchRecipe(r, chips, staples);
+    if (m.chipHits > 0 && m.total > 0) { m.r = r; rows.push(m); }
+  });
+  rows.sort(function(a, b) { return (a.missing.length - b.missing.length) || ((b.have / b.total) - (a.have / a.total)); });
+  if (!rows.length) { out.innerHTML = '<div style="margin-top:28px;text-align:center;font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif">No saved recipes use those ingredients yet.</div>'; return; }
+  var groups = [
+    { title: 'You can make these now', test: function(m) { return m.missing.length === 0; } },
+    { title: 'Just a few things missing', test: function(m) { return m.missing.length > 0 && m.missing.length <= 3; } },
+    { title: 'Needs more shopping', test: function(m) { return m.missing.length > 3; } }
+  ];
+  var html = '';
+  groups.forEach(function(g) {
+    var items = rows.filter(g.test); if (!items.length) return;
+    html += '<div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:22px 0 8px">' + g.title + '</div>';
+    items.forEach(function(m) {
+      var miss = m.missing.length ? '<div style="font-size:12px;color:rgba(0,0,0,0.5);margin-top:4px;line-height:1.4">Missing: ' + pEsc(m.missing.slice(0, 6).join(', ')) + (m.missing.length > 6 ? ' +' + (m.missing.length - 6) + ' more' : '') + '</div>' : '';
+      html += '<div class="pantry-card" data-id="' + pEsc(m.r.id) + '" style="background:#fff;border:1px solid rgba(0,0,0,0.06);border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer">' +
+        '<div style="font-family:Cormorant Garant,serif;font-size:18px;color:#1a1a1a">' + pEsc(m.r.title || 'Untitled') + '</div>' +
+        '<div style="font-size:12px;color:#4a7c59;margin-top:2px">You have ' + m.have + ' of ' + m.total + (staples ? ' fresh ingredients' : ' ingredients') + '</div>' + miss + '</div>';
+    });
+  });
+  out.innerHTML = html;
+  out.querySelectorAll('.pantry-card').forEach(function(card) {
+    card.addEventListener('click', function() { openRecipe(card.dataset.id); });
+  });
+}
+function addPantryItems() {
+  var inp = document.getElementById('pantryInput');
+  inp.value.split(/[,\n]/).forEach(function(p) {
+    p = p.trim().toLowerCase();
+    if (p && pantryItems.indexOf(p) === -1) pantryItems.push(p);
+  });
+  inp.value = ''; savePantry(); renderPantry();
+}
+document.getElementById('burgerPantryBtn').addEventListener('click', function() { closeBurger(); showScreen('pantryScreen'); renderPantry(); });
+document.getElementById('pantryBackBtn').addEventListener('click', function() { showScreen('homeScreen'); });
+document.getElementById('pantryAddBtn').addEventListener('click', addPantryItems);
+document.getElementById('pantryInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addPantryItems(); } });
+document.getElementById('pantryStaples').addEventListener('change', renderPantry);
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(function(s) {
