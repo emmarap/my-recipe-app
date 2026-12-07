@@ -1095,6 +1095,12 @@ function planCategoryFor(name) {
   if (has(['potato', 'carrot', 'tomato', 'lettuce', 'spinach', 'kale', 'broccoli', 'broccolini', 'cauliflower', 'capsicum', 'zucchini', 'eggplant', 'mushroom', 'apple', 'banana', 'lemon', 'lime', 'orange', 'berry', 'strawberry', 'blueberry', 'avocado', 'cucumber', 'celery', 'pumpkin', 'corn', 'pea', 'bean', 'cabbage', 'leek', 'radish', 'beetroot', 'asparagus', 'pear', 'grape', 'mango', 'peach', 'plum', 'melon', 'pineapple', 'kiwi', 'fig', 'date', 'apricot', 'nectarine', 'cherry', 'onion', 'garlic', 'ginger'])) return 'Fruit & veg';
   return 'Other';
 }
+var PLAN_QUALITY_WORDS = ['fresh', 'free', 'range', 'organic', 'large', 'medium', 'small', 'extra', 'jumbo', 'cage', 'caged', 'grassfed', 'grass', 'fed', 'local', 'raw', 'ripe', 'whole', 'pure', 'natural', 'farm', 'regular', 'standard', 'premium'];
+function planMatchKey(cleanName) {
+  var toks = pTokens(cleanName).filter(function(w) { return PLAN_QUALITY_WORDS.indexOf(w) === -1; });
+  if (!toks.length) toks = pTokens(cleanName);
+  return toks.join(' ');
+}
 function planGroupIngredients(recipesList) {
   var groups = {}, order = [];
   recipesList.forEach(function(r) {
@@ -1111,18 +1117,23 @@ function planGroupIngredients(recipesList) {
         rawName = text; amount = '';
       }
       var cleanName = planCleanName(rawName) || rawName;
-      var nameKey = pTokens(cleanName).join(' ');
-      var gKey = nameKey ? ('n:' + nameKey) : ('t:' + planKeyFor(text));
-      if (!groups[gKey]) { groups[gKey] = { items: [], nameDisplay: cleanName }; order.push(gKey); }
+      var matchKey = planMatchKey(cleanName);
+      var gKey = matchKey ? ('n:' + matchKey) : ('t:' + planKeyFor(text));
+      if (!groups[gKey]) { groups[gKey] = { items: [] }; order.push(gKey); }
       groups[gKey].items.push({ amount: amount, cleanName: cleanName });
     });
   });
   return order.map(function(k) {
     var g = groups[k];
+    // Use the plainest (fewest-word) name in the group for display, e.g. "eggs" over "fresh-range eggs"
+    var nameDisplay = g.items[0].cleanName;
+    g.items.forEach(function(it) {
+      if (pTokens(it.cleanName).length < pTokens(nameDisplay).length) nameDisplay = it.cleanName;
+    });
     var text;
     if (g.items.length > 1 && g.items.every(function(it) { return it.amount; })) {
       var amts = g.items.map(function(it) { return it.amount; });
-      var nameDisp = g.nameDisplay.charAt(0).toUpperCase() + g.nameDisplay.slice(1);
+      var nameDisp = nameDisplay.charAt(0).toUpperCase() + nameDisplay.slice(1);
       text = nameDisp + ' (' + amts.join(', ') + ')';
     } else if (g.items.length > 1) {
       text = g.items.map(function(it) { return (it.amount ? it.amount + ' ' : '') + it.cleanName; }).join('; ');
@@ -1130,7 +1141,7 @@ function planGroupIngredients(recipesList) {
       var only = g.items[0];
       text = (only.amount ? only.amount + ' ' : '') + only.cleanName;
     }
-    return { text: text, key: k, name: g.nameDisplay };
+    return { text: text, key: k, name: nameDisplay };
   });
 }
 function openPlanScreen() {
