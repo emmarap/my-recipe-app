@@ -2660,33 +2660,27 @@ function deleteFromCloud(id) {
 function syncFromCloud() {
   var homeVisible = !document.getElementById('homeScreen').classList.contains('hidden');
   if (!homeVisible) return;
-  try {
-    fetch('/api/recipes').then(function(r) { return r.json(); }).then(function(data) {
-      if (data.recipes && data.recipes.length) {
-        recipes = data.recipes;
-        try { renderList(); } catch(e) {}
-        try { saveLocal(); cachePhotos(recipes); } catch(e) {}
-      }
-    }).catch(function() {});
-  } catch(e) {}
-  try {
-    fetch('/api/categories').then(function(r) { return r.json(); }).then(function(data) {
-      if (data.categories && data.categories.length) {
-        categories = data.categories;
-        localStorage.setItem('categories', JSON.stringify(categories));
-        try { renderList(); } catch(e) {}
-      }
-    }).catch(function() {});
-  } catch(e) {}
-  try {
-    fetch('/api/regions').then(function(r) { return r.json(); }).then(function(data) {
-      if (data.regions && data.regions.length) {
-        regions = data.regions;
-        localStorage.setItem('regions', JSON.stringify(regions));
-        try { renderList(); } catch(e) {}
-      }
-    }).catch(function() {});
-  } catch(e) {}
+  Promise.all([
+    fetch('/api/recipes').then(function(r) { return r.json(); }).catch(function() { return null; }),
+    fetch('/api/categories').then(function(r) { return r.json(); }).catch(function() { return null; }),
+    fetch('/api/regions').then(function(r) { return r.json(); }).catch(function() { return null; })
+  ]).then(function(results) {
+    var recipesData = results[0], catData = results[1], regData = results[2];
+    if (recipesData && recipesData.recipes && recipesData.recipes.length) recipes = recipesData.recipes;
+    if (catData && catData.categories && catData.categories.length) {
+      categories = catData.categories;
+      localStorage.setItem('categories', JSON.stringify(categories));
+    }
+    if (regData && regData.regions && regData.regions.length) {
+      regions = regData.regions;
+      localStorage.setItem('regions', JSON.stringify(regions));
+    }
+    // Re-run the stale-name repair now that cloud data (which may still carry old names) is in —
+    // otherwise a fix made locally gets silently overwritten the moment this sync lands.
+    try { fixStaleCategoryAndRegionNames(); } catch(e) {}
+    try { renderList(); } catch(e) {}
+    try { saveLocal(); cachePhotos(recipes); } catch(e) {}
+  });
 }
 
 // One-time fix: catch recipes still carrying a category/region name that was renamed
