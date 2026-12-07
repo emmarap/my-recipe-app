@@ -167,6 +167,45 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   <div class="recipe-list" id="recipeList"></div>
 </div>
 
+<div class="screen hidden" id="planScreen" style="background:#f8f8f6">
+  <div class="scan-header">
+    <button class="back-btn" id="planBackBtn">&larr;</button>
+    <div class="scan-header-text">
+      <div class="scan-label">Meal Plan</div>
+      <h2 id="planWeekLabel">This week</h2>
+    </div>
+  </div>
+  <div style="padding:0 20px 60px;overflow-y:auto;flex:1">
+    <div style="display:flex;align-items:center;justify-content:center;gap:16px;margin:4px 0 20px">
+      <button id="planPrevWeek" style="width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,0.05);border:none;font-size:15px;cursor:pointer">&larr;</button>
+      <button id="planTodayBtn" style="background:none;border:none;color:#4a7c59;font-size:12px;font-family:Lora,serif;text-decoration:underline;cursor:pointer">This week</button>
+      <button id="planNextWeek" style="width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,0.05);border:none;font-size:15px;cursor:pointer">&rarr;</button>
+    </div>
+
+    <div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin-bottom:10px">Recipes this week</div>
+    <div id="planRecipeList" style="margin-bottom:10px"></div>
+    <button class="add-item-btn" id="planAddRecipeBtn">+ Add recipe</button>
+
+    <div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:28px 0 10px">Shopping list</div>
+    <div id="planShopList"></div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <input class="search-input" id="planManualInput" type="text" placeholder="Add an item…" style="flex:1;padding-left:14px">
+      <button class="add-item-btn" id="planManualAddBtn" style="margin:0">Add</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="planRecipeModal">
+  <div class="modal-box" style="max-height:80vh;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <h3 style="margin-bottom:0">Add a recipe</h3>
+      <button id="planRecipeModalClose" style="background:none;border:none;font-size:24px;cursor:pointer;color:rgba(0,0,0,0.4);line-height:1">&times;</button>
+    </div>
+    <input class="modal-input" id="planRecipeSearch" placeholder="Search recipes…" style="margin-bottom:12px">
+    <div id="planRecipeModalList" style="overflow-y:auto;flex:1"></div>
+  </div>
+</div>
+
 <div class="screen hidden" id="pantryScreen" style="background:#f8f8f6">
   <div class="scan-header">
     <button class="back-btn" id="pantryBackBtn">&larr;</button>
@@ -325,6 +364,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   </div>
   <div id="burgerCatList" style="flex:1;overflow-y:auto;padding:16px 0"></div>
   <div style="padding:16px 24px;border-top:1px solid rgba(0,0,0,0.06)">
+    <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
     <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer;margin-bottom:8px">What can I make?</button>
     <button id="burgerAddCatBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px dashed rgba(74,124,89,0.3);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">+ Add Category</button>
     <button id="burgerExportBtn" style="width:100%;background:rgba(0,0,0,0.03);border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:rgba(0,0,0,0.45);cursor:pointer">↓ Download all recipes</button>
@@ -954,6 +994,235 @@ document.getElementById('pantryAddBtn').addEventListener('click', addPantryItems
 document.getElementById('pantryInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); addPantryItems(); } });
 document.getElementById('pantryStaples').addEventListener('change', renderPantry);
 document.getElementById('pantryClearBtn').addEventListener('click', function() { pantryItems = []; savePantry(); renderPantry(); });
+
+
+// ---- Meal plan & shopping list ----
+var mealPlans = {};
+try { mealPlans = JSON.parse(localStorage.getItem('mealPlans') || '{}'); if (!mealPlans || typeof mealPlans !== 'object') mealPlans = {}; } catch(e) { mealPlans = {}; }
+var planWeekOffset = 0; // 0 = this week, 1 = next week, -1 = last week, etc.
+
+function planMonday(d) {
+  var dt = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  var day = dt.getDay(); // 0 = Sun
+  var diff = (day === 0 ? -6 : 1 - day);
+  dt.setDate(dt.getDate() + diff);
+  return dt;
+}
+function planWeekKey(offset) {
+  var mon = planMonday(new Date());
+  mon.setDate(mon.getDate() + offset * 7);
+  var y = mon.getFullYear(), m = ('0' + (mon.getMonth() + 1)).slice(-2), d = ('0' + mon.getDate()).slice(-2);
+  return y + '-' + m + '-' + d;
+}
+function planWeekLabel(offset) {
+  var mon = planMonday(new Date());
+  mon.setDate(mon.getDate() + offset * 7);
+  var sun = new Date(mon); sun.setDate(sun.getDate() + 6);
+  var fmt = function(dt) { return dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+  var label = fmt(mon) + ' – ' + fmt(sun);
+  if (offset === 0) label = 'This week · ' + label;
+  else if (offset === 1) label = 'Next week · ' + label;
+  else if (offset === -1) label = 'Last week · ' + label;
+  return label;
+}
+function planGetWeek(key) {
+  if (!mealPlans[key]) mealPlans[key] = { recipeIds: [], manual: [], ticks: {}, removedAuto: {} };
+  if (!mealPlans[key].recipeIds) mealPlans[key].recipeIds = [];
+  if (!mealPlans[key].manual) mealPlans[key].manual = [];
+  if (!mealPlans[key].ticks) mealPlans[key].ticks = {};
+  if (!mealPlans[key].removedAuto) mealPlans[key].removedAuto = {};
+  return mealPlans[key];
+}
+function saveMealPlans() { try { localStorage.setItem('mealPlans', JSON.stringify(mealPlans)); } catch(e) {} }
+function planKeyFor(text) { return String(text).trim().toLowerCase(); }
+
+// ---- Combine matching ingredients across recipes (e.g. "2 cups flour" + "3 cups flour" -> "5 cups flour") ----
+var PLAN_FRAC_MAP = { '¼':0.25, '½':0.5, '¾':0.75, '⅓':1/3, '⅔':2/3, '⅕':0.2, '⅖':0.4, '⅗':0.6, '⅘':0.8, '⅙':1/6, '⅚':5/6, '⅛':0.125, '⅜':0.375, '⅝':0.625, '⅞':0.875 };
+var PLAN_FRAC_CHARS = Object.keys(PLAN_FRAC_MAP).join('');
+var PLAN_ABBR_UNITS = ['tbsp', 'tsp', 'g', 'kg', 'ml', 'l', 'oz', 'lb', 'lbs'];
+var PLAN_UNIT_RE = new RegExp('^(cups?|tbsps?|tablespoons?|tsps?|teaspoons?|grams?|g|kilograms?|kg|millilitres?|milliliters?|ml|litres?|liters?|l|ounces?|oz|pounds?|lbs?|cloves?|pinch(?:es)?|bunch(?:es)?|slices?|cans?|sticks?|sprigs?|handfuls?)\\b\\.?\\s*(.*)$', 'i');
+function planParseQty(text) {
+  var s = String(text).trim();
+  var m, qty = null, rest = s;
+  m = s.match(/^(\d+)\s+(\d+)\/(\d+)\s*(.*)$/);
+  if (m) { qty = parseInt(m[1], 10) + parseInt(m[2], 10) / parseInt(m[3], 10); rest = m[4]; }
+  if (qty === null) { m = s.match(/^(\d+)\/(\d+)\s*(.*)$/); if (m) { qty = parseInt(m[1], 10) / parseInt(m[2], 10); rest = m[3]; } }
+  if (qty === null) {
+    var re1 = new RegExp('^(\\d+)\\s*([' + PLAN_FRAC_CHARS + '])\\s*(.*)$');
+    m = s.match(re1);
+    if (m) { qty = parseInt(m[1], 10) + PLAN_FRAC_MAP[m[2]]; rest = m[3]; }
+  }
+  if (qty === null) {
+    var re2 = new RegExp('^([' + PLAN_FRAC_CHARS + '])\\s*(.*)$');
+    m = s.match(re2);
+    if (m) { qty = PLAN_FRAC_MAP[m[1]]; rest = m[2]; }
+  }
+  if (qty === null) { m = s.match(/^(\d+\.\d+|\d+)\s*(.*)$/); if (m) { qty = parseFloat(m[1]); rest = m[2]; } }
+  if (qty === null) return null;
+  var unitMatch = rest.match(PLAN_UNIT_RE);
+  var unit = '', restAfterUnit = rest;
+  if (unitMatch) { unit = unitMatch[1]; restAfterUnit = unitMatch[2]; }
+  return { qty: qty, unit: unit, rest: restAfterUnit.trim() };
+}
+function planGroupIngredients(recipesList) {
+  var groups = {}, order = [];
+  recipesList.forEach(function(r) {
+    (r.ingredients || []).forEach(function(ing) {
+      if (isHead(ing) || !String(ing).trim()) return;
+      var text = String(ing).trim();
+      var parsed = planParseQty(text);
+      var name, amount;
+      if (parsed && parsed.rest) {
+        name = parsed.rest;
+        var idx = text.lastIndexOf(parsed.rest);
+        amount = idx >= 0 ? text.slice(0, idx).trim() : '';
+      } else {
+        name = text; amount = '';
+      }
+      var nameKey = pTokens(name).join(' ');
+      var gKey = nameKey ? ('n:' + nameKey) : ('t:' + planKeyFor(text));
+      if (!groups[gKey]) { groups[gKey] = { items: [], nameDisplay: name }; order.push(gKey); }
+      groups[gKey].items.push({ amount: amount, full: text });
+    });
+  });
+  return order.map(function(k) {
+    var g = groups[k];
+    var text;
+    if (g.items.length > 1 && g.items.every(function(it) { return it.amount; })) {
+      var amts = g.items.map(function(it) { return it.amount; });
+      var nameDisp = g.nameDisplay.charAt(0).toUpperCase() + g.nameDisplay.slice(1);
+      text = nameDisp + ' (' + amts.join(', ') + ')';
+    } else if (g.items.length > 1) {
+      text = g.items.map(function(it) { return it.full; }).join('; ');
+    } else {
+      text = g.items[0].full;
+    }
+    return { text: text, key: k };
+  });
+}
+
+function openPlanScreen() {
+  showScreen('planScreen');
+  renderPlanScreen();
+}
+function renderPlanScreen() {
+  var key = planWeekKey(planWeekOffset);
+  var week = planGetWeek(key);
+  document.getElementById('planWeekLabel').textContent = planWeekLabel(planWeekOffset);
+
+  // Recipes added to this week
+  var rl = document.getElementById('planRecipeList');
+  var picked = week.recipeIds.map(function(id) {
+    for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === id) return recipes[i]; }
+    return null;
+  }).filter(Boolean);
+  if (!picked.length) {
+    rl.innerHTML = '<div style="font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif;padding:6px 0">No recipes added yet.</div>';
+  } else {
+    rl.innerHTML = picked.map(function(r) {
+      return '<div class="plan-recipe-row" data-id="' + r.id + '" style="display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid rgba(0,0,0,0.06);border-radius:10px;padding:10px 12px;margin-bottom:6px">' +
+        '<span class="plan-recipe-open" style="font-family:Cormorant Garant,serif;font-size:16px;cursor:pointer">' + (r.title || 'Untitled').replace(/</g, '&lt;') + '</span>' +
+        '<button class="plan-recipe-rm" style="border:none;background:none;color:rgba(220,80,60,0.6);font-size:18px;cursor:pointer;padding:4px 6px">×</button>' +
+      '</div>';
+    }).join('');
+    rl.querySelectorAll('.plan-recipe-row').forEach(function(row) {
+      row.querySelector('.plan-recipe-open').addEventListener('click', function() { openRecipe(row.dataset.id); });
+      row.querySelector('.plan-recipe-rm').addEventListener('click', function() {
+        var w = planGetWeek(key);
+        w.recipeIds = w.recipeIds.filter(function(id) { return id !== row.dataset.id; });
+        saveMealPlans(); renderPlanScreen();
+      });
+    });
+  }
+
+  // Shopping list: ingredients from picked recipes, matching ones combined (e.g. "2 cups flour" + "3 cups flour" -> "5 cups flour") + manual items
+  var autoItems = planGroupIngredients(picked).map(function(it) { return { text: it.text, key: it.key, manual: false }; }).filter(function(it) { return !week.removedAuto[it.key]; });
+  var manualItems = week.manual.map(function(m, i) { return { text: m.text, key: 'manual:' + i, manual: true, idx: i }; });
+  var allItems = autoItems.concat(manualItems);
+  var sl = document.getElementById('planShopList');
+  if (!allItems.length) {
+    sl.innerHTML = '<div style="font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif;padding:6px 0">Add recipes or items to build your list.</div>';
+  } else {
+    sl.innerHTML = allItems.map(function(it) {
+      var checked = it.manual ? !!week.manual[it.idx].checked : !!week.ticks[it.key];
+      return '<div class="plan-shop-row" data-key="' + it.key.replace(/"/g, '&quot;') + '" data-manual="' + (it.manual ? '1' : '0') + '" data-idx="' + (it.manual ? it.idx : '') + '" style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(0,0,0,0.05);cursor:pointer">' +
+        '<div class="plan-shop-check" style="width:20px;height:20px;border-radius:50%;border:2px solid #4a7c59;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:' + (checked ? '#4a7c59' : 'transparent') + '">' + (checked ? '<span style="color:#fff;font-size:12px">✓</span>' : '') + '</div>' +
+        '<div style="flex:1;font-size:14px;font-family:Lora,serif;color:' + (checked ? 'rgba(0,0,0,0.35)' : '#1a1a1a') + ';text-decoration:' + (checked ? 'line-through' : 'none') + '">' + String(it.text).replace(/</g, '&lt;') + '</div>' +
+        '<button class="plan-shop-rm" title="Remove from list" style="border:none;background:none;color:rgba(0,0,0,0.3);font-size:16px;cursor:pointer;padding:4px 6px">×</button>' +
+      '</div>';
+    }).join('');
+    sl.querySelectorAll('.plan-shop-row').forEach(function(row) {
+      row.addEventListener('click', function(e) {
+        if (e.target.closest && e.target.closest('.plan-shop-rm')) return;
+        var w = planGetWeek(key);
+        if (row.dataset.manual === '1') {
+          var idx = parseInt(row.dataset.idx);
+          w.manual[idx].checked = !w.manual[idx].checked;
+        } else {
+          w.ticks[row.dataset.key] = !w.ticks[row.dataset.key];
+        }
+        saveMealPlans(); renderPlanScreen();
+      });
+      var rm = row.querySelector('.plan-shop-rm');
+      if (rm) rm.addEventListener('click', function() {
+        var w = planGetWeek(key);
+        if (row.dataset.manual === '1') {
+          w.manual.splice(parseInt(row.dataset.idx), 1);
+        } else {
+          w.removedAuto[row.dataset.key] = true;
+        }
+        saveMealPlans(); renderPlanScreen();
+      });
+    });
+  }
+}
+function planAddManualItem() {
+  var inp = document.getElementById('planManualInput');
+  var v = inp.value.trim();
+  if (!v) return;
+  var w = planGetWeek(planWeekKey(planWeekOffset));
+  w.manual.push({ text: v, checked: false });
+  inp.value = '';
+  saveMealPlans(); renderPlanScreen();
+}
+function renderPlanRecipeModal() {
+  var q = (document.getElementById('planRecipeSearch').value || '').toLowerCase().trim();
+  var key = planWeekKey(planWeekOffset);
+  var week = planGetWeek(key);
+  var list = recipes.filter(function(r) { return !q || (r.title || '').toLowerCase().indexOf(q) !== -1; });
+  var out = document.getElementById('planRecipeModalList');
+  if (!list.length) { out.innerHTML = '<div style="font-size:13px;color:rgba(0,0,0,0.4);font-family:Lora,serif;padding:10px 0">No recipes found.</div>'; return; }
+  out.innerHTML = list.map(function(r) {
+    var added = week.recipeIds.indexOf(r.id) !== -1;
+    return '<div class="plan-pick-row" data-id="' + r.id + '" style="display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid rgba(0,0,0,0.05)">' +
+      '<span style="font-family:Lora,serif;font-size:14px">' + (r.title || 'Untitled').replace(/</g, '&lt;') + '</span>' +
+      '<button class="plan-pick-btn" style="border:none;border-radius:14px;padding:6px 14px;font-size:12px;font-family:Lora,serif;cursor:pointer;background:' + (added ? '#4a7c59' : 'rgba(74,124,89,0.1)') + ';color:' + (added ? '#fff' : '#4a7c59') + '">' + (added ? 'Added' : '+ Add') + '</button>' +
+    '</div>';
+  }).join('');
+  out.querySelectorAll('.plan-pick-row').forEach(function(row) {
+    row.querySelector('.plan-pick-btn').addEventListener('click', function() {
+      var w = planGetWeek(key);
+      var id = row.dataset.id;
+      var idx = w.recipeIds.indexOf(id);
+      if (idx === -1) w.recipeIds.push(id); else w.recipeIds.splice(idx, 1);
+      saveMealPlans(); renderPlanRecipeModal(); renderPlanScreen();
+    });
+  });
+}
+document.getElementById('burgerPlanBtn').addEventListener('click', function() { closeBurger(); planWeekOffset = 0; openPlanScreen(); });
+document.getElementById('planBackBtn').addEventListener('click', function() { showScreen('homeScreen'); });
+document.getElementById('planPrevWeek').addEventListener('click', function() { planWeekOffset--; renderPlanScreen(); });
+document.getElementById('planNextWeek').addEventListener('click', function() { planWeekOffset++; renderPlanScreen(); });
+document.getElementById('planTodayBtn').addEventListener('click', function() { planWeekOffset = 0; renderPlanScreen(); });
+document.getElementById('planManualAddBtn').addEventListener('click', planAddManualItem);
+document.getElementById('planManualInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); planAddManualItem(); } });
+document.getElementById('planAddRecipeBtn').addEventListener('click', function() {
+  document.getElementById('planRecipeSearch').value = '';
+  renderPlanRecipeModal();
+  document.getElementById('planRecipeModal').classList.add('open');
+});
+document.getElementById('planRecipeModalClose').addEventListener('click', function() { document.getElementById('planRecipeModal').classList.remove('open'); });
+document.getElementById('planRecipeSearch').addEventListener('input', renderPlanRecipeModal);
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(function(s) {
