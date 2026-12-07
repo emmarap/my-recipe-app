@@ -327,7 +327,9 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 
 <div class="modal-overlay" id="sourcePhotoModal" style="align-items:center;padding:20px">
   <div style="width:100%;max-width:600px;position:relative">
-    <img id="sourcePhotoFull" style="width:100%;border-radius:12px;display:block" src="">
+    <div id="sourcePhotoWrap" style="width:100%;overflow:hidden;border-radius:12px;touch-action:none;background:#000">
+      <img id="sourcePhotoFull" style="width:100%;max-height:80vh;object-fit:contain;display:block;transform-origin:0 0;touch-action:none;-webkit-user-select:none;user-select:none" src="" draggable="false">
+    </div>
     <button id="sourcePhotoClose" style="position:absolute;top:-12px;right:-12px;width:32px;height:32px;border-radius:50%;background:#fff;border:none;font-size:18px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.15)">×</button>
   </div>
 </div>
@@ -1339,7 +1341,7 @@ function openRecipe(id) {
     var fullImg = document.getElementById('sourcePhotoFull');
     if (fullImg) fullImg.src = r.sourcePhoto;
     var thumb = document.getElementById('sourcePhotoThumb');
-    if (thumb) thumb.addEventListener('click', function() { document.getElementById('sourcePhotoModal').classList.add('open'); });
+    if (thumb) thumb.addEventListener('click', function() { try { resetSrcZoom(); } catch(e) {} document.getElementById('sourcePhotoModal').classList.add('open'); });
   }
   var spClose = document.getElementById('sourcePhotoClose');
   if (spClose) spClose.addEventListener('click', function() { document.getElementById('sourcePhotoModal').classList.remove('open'); });
@@ -1526,6 +1528,84 @@ function syncFromCloud() {
 
 try { renderList(); } catch(e) { console.error(e); }
 syncFromCloud();
+
+// Pinch-to-zoom, drag and double-tap for the original recipe photo
+var srcZ = { s: 1, tx: 0, ty: 0 };
+function srcApply() {
+  var img = document.getElementById('sourcePhotoFull');
+  if (img) img.style.transform = 'translate(' + srcZ.tx + 'px,' + srcZ.ty + 'px) scale(' + srcZ.s + ')';
+}
+function resetSrcZoom() { srcZ.s = 1; srcZ.tx = 0; srcZ.ty = 0; srcApply(); }
+function srcClamp() {
+  var img = document.getElementById('sourcePhotoFull');
+  if (!img) return;
+  var w = img.offsetWidth, h = img.offsetHeight;
+  srcZ.tx = Math.min(0, Math.max(w * (1 - srcZ.s), srcZ.tx));
+  srcZ.ty = Math.min(0, Math.max(h * (1 - srcZ.s), srcZ.ty));
+}
+try {
+  (function() {
+    var wrap = document.getElementById('sourcePhotoWrap');
+    if (!wrap) return;
+    var mode = null, moved = false, lastTap = 0;
+    var startDist = 0, startS = 1, startTx = 0, startTy = 0, startCx = 0, startCy = 0;
+    function pt(t) { var r = wrap.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; }
+    function beginPan(t) {
+      var p = pt(t);
+      mode = 'pan'; startCx = p.x; startCy = p.y; startTx = srcZ.tx; startTy = srcZ.ty;
+    }
+    wrap.addEventListener('touchstart', function(e) {
+      if (e.touches.length === 2) {
+        var a = pt(e.touches[0]), b = pt(e.touches[1]);
+        mode = 'pinch'; moved = true;
+        startDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        startS = srcZ.s; startTx = srcZ.tx; startTy = srcZ.ty;
+        startCx = (a.x + b.x) / 2; startCy = (a.y + b.y) / 2;
+      } else if (e.touches.length === 1) {
+        moved = false;
+        beginPan(e.touches[0]);
+      }
+    }, { passive: true });
+    wrap.addEventListener('touchmove', function(e) {
+      if (mode === 'pinch' && e.touches.length === 2) {
+        e.preventDefault();
+        var a = pt(e.touches[0]), b = pt(e.touches[1]);
+        var d = Math.hypot(a.x - b.x, a.y - b.y);
+        var cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        var ns = Math.min(5, Math.max(1, startS * d / startDist));
+        var px = (startCx - startTx) / startS, py = (startCy - startTy) / startS;
+        srcZ.s = ns; srcZ.tx = cx - px * ns; srcZ.ty = cy - py * ns;
+        srcClamp(); srcApply();
+      } else if (mode === 'pan' && e.touches.length === 1) {
+        var p = pt(e.touches[0]);
+        if (Math.abs(p.x - startCx) > 6 || Math.abs(p.y - startCy) > 6) moved = true;
+        if (srcZ.s > 1) {
+          e.preventDefault();
+          srcZ.tx = startTx + (p.x - startCx); srcZ.ty = startTy + (p.y - startCy);
+          srcClamp(); srcApply();
+        }
+      }
+    }, { passive: false });
+    wrap.addEventListener('touchend', function(e) {
+      if (e.touches.length === 1) { beginPan(e.touches[0]); return; }
+      if (e.touches.length === 0) {
+        var now = Date.now();
+        if (!moved && now - lastTap < 300) {
+          if (srcZ.s > 1) { resetSrcZoom(); }
+          else {
+            var p = pt(e.changedTouches[0]);
+            var ns = 2.5;
+            srcZ.s = ns; srcZ.tx = p.x - p.x * ns; srcZ.ty = p.y - p.y * ns;
+            srcClamp(); srcApply();
+          }
+          lastTap = 0;
+        } else { lastTap = now; }
+        mode = null;
+      }
+    }, { passive: true });
+  })();
+} catch(e) { console.error(e); }
+
 </script>
 </body>
 </html>
