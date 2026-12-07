@@ -32,6 +32,16 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .cat-btn.active { background: #4a7c59; border-color: #4a7c59; color: #f8f8f6; font-weight: 500; }
 .cat-add-btn { flex-shrink: 0; padding: 6px 12px; border-radius: 20px; border: 1px dashed rgba(0,0,0,0.15); background: transparent; color: rgba(0,0,0,0.25); font-family: 'Lora', serif; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .recipe-list { flex: 1; overflow-y: auto; padding: 8px 16px 100px; }
+.home-view-tabs { display: flex; gap: 6px; margin-top: 12px; }
+.home-view-tab { flex: 1; text-align: center; padding: 8px 6px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.08); background: rgba(0,0,0,0.03); color: rgba(0,0,0,0.45); font-family: 'Lora', serif; font-size: 12px; cursor: pointer; }
+.home-view-tab.active { background: #4a7c59; border-color: #4a7c59; color: #fff; }
+.browse-list { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px; }
+.browse-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: #fff; border: 1px solid rgba(0,0,0,0.06); border-radius: 12px; cursor: pointer; font-family: 'Lora', serif; }
+.browse-row-name { font-size: 14px; color: #1a1a1a; }
+.browse-row-count { font-size: 12px; color: rgba(0,0,0,0.35); background: rgba(0,0,0,0.05); border-radius: 10px; padding: 2px 9px; }
+.browse-chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 8px; }
+.browse-tag-chip { display: inline-flex; align-items: center; gap: 6px; background: rgba(74,124,89,0.08); border: 1px solid rgba(74,124,89,0.2); color: #4a7c59; border-radius: 20px; padding: 7px 13px; font-size: 13px; font-family: 'Lora', serif; cursor: pointer; }
+.browse-tag-count { background: rgba(74,124,89,0.15); border-radius: 10px; padding: 1px 7px; font-size: 11px; }
 .recipe-list::-webkit-scrollbar { display: none; }
 .empty-state { text-align: center; padding: 80px 40px; }
 .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.4; }
@@ -154,7 +164,13 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
         <span class="search-icon">🔍</span>
         <input class="search-input" id="searchInput" type="search" placeholder="Search recipes…">
       </div>
+      <button id="sortBtn" title="Sort" style="width:40px;height:40px;border-radius:12px;border:1px solid rgba(0,0,0,0.08);background:rgba(0,0,0,0.05);color:rgba(0,0,0,0.35);font-size:16px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center">↕</button>
       <button id="ingredientSearchBtn" style="width:40px;height:40px;border-radius:12px;border:1px solid rgba(0,0,0,0.08);background:rgba(0,0,0,0.05);color:rgba(0,0,0,0.35);font-size:18px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center" title="Search by ingredient">🥕</button>
+    </div>
+    <div class="home-view-tabs" id="homeViewTabs">
+      <button class="home-view-tab active" data-view="all">All recipes</button>
+      <button class="home-view-tab" data-view="categories">Categories</button>
+      <button class="home-view-tab" data-view="tags">Tags</button>
     </div>
     <div id="ingredientSearchBar" style="display:none;padding:8px 0 0">
       <div style="position:relative">
@@ -380,6 +396,14 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   </div>
 </div>
 
+<div class="modal-overlay" id="sortModal">
+  <div class="modal-box">
+    <h3>Sort recipes by</h3>
+    <div id="sortOptionsList"></div>
+    <button class="modal-done-btn" id="sortModalClose">Close</button>
+  </div>
+</div>
+
 <div class="modal-overlay" id="catModal">
   <div class="modal-box">
     <h3>My Categories</h3>
@@ -417,6 +441,7 @@ var recipes = [];
 var categories = [];
 var activeCategory = 'All';
 var activeTag = null;
+var homeView = 'all';
 var ingredientSearchActive = false;
 var currentRecipeId = null;
 var currentImages = [];
@@ -429,6 +454,59 @@ function srcPhotosOf(r) {
   if (r && r.sourcePhoto) return [r.sourcePhoto];
   return [];
 }
+
+// ---- Sorting the recipe list ----
+var SORT_MODES = [
+  { id: 'opened', label: 'Recently opened' },
+  { id: 'added', label: 'Recently added' },
+  { id: 'az', label: 'A – Z' },
+  { id: 'cooked', label: 'Most cooked' }
+];
+var sortMode = 'opened';
+try { var sm = localStorage.getItem('sortMode'); if (sm && SORT_MODES.some(function(m) { return m.id === sm; })) sortMode = sm; } catch(e) {}
+function sortRecipes(list) {
+  var copy = list.slice();
+  if (sortMode === 'az') {
+    copy.sort(function(a, b) { return (a.title || '').toLowerCase() < (b.title || '').toLowerCase() ? -1 : 1; });
+  } else if (sortMode === 'added') {
+    copy.sort(function(a, b) { return (b.savedAt || '') > (a.savedAt || '') ? 1 : -1; });
+  } else if (sortMode === 'cooked') {
+    copy.sort(function(a, b) { return (b.cookCount || 0) - (a.cookCount || 0); });
+  } else {
+    copy.sort(function(a, b) {
+      var aDate = a.lastOpened || a.savedAt || '';
+      var bDate = b.lastOpened || b.savedAt || '';
+      return bDate > aDate ? 1 : -1;
+    });
+  }
+  return copy;
+}
+function renderSortModal() {
+  var list = document.getElementById('sortOptionsList');
+  list.innerHTML = SORT_MODES.map(function(m) {
+    return '<div class="modal-cat-row sort-opt-row" data-mode="' + m.id + '" style="cursor:pointer">' +
+      '<span>' + m.label + '</span>' +
+      (m.id === sortMode ? '<span style="color:#4a7c59;font-size:16px">✓</span>' : '') +
+      '</div>';
+  }).join('');
+  list.querySelectorAll('.sort-opt-row').forEach(function(row) {
+    row.addEventListener('click', function() {
+      sortMode = row.dataset.mode;
+      try { localStorage.setItem('sortMode', sortMode); } catch(e) {}
+      document.getElementById('sortModal').classList.remove('open');
+      try { renderList(); } catch(e) {}
+    });
+  });
+}
+document.getElementById('sortBtn').addEventListener('click', function() { renderSortModal(); document.getElementById('sortModal').classList.add('open'); });
+document.querySelectorAll('.home-view-tab').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    homeView = this.dataset.view;
+    try { renderList(); } catch(e) {}
+  });
+});
+document.getElementById('sortModalClose').addEventListener('click', function() { document.getElementById('sortModal').classList.remove('open'); });
+document.getElementById('sortModal').addEventListener('click', function(e) { if (e.target === this) this.classList.remove('open'); });
 function headText(s) { return String(s).replace(/^##\s*/, ''); }
 
 // Drag handles on editable list rows (ingredients, subheads, method steps)
@@ -1398,6 +1476,7 @@ function renderBurgerCats() {
       if (e.target.dataset.del !== undefined) return;
       activeCategory = this.dataset.cat;
       activeTag = null;
+      homeView = 'all';
       closeBurger();
       setTimeout(function() { try { renderList(); } catch(ex) {} }, 300);
     });
@@ -1538,7 +1617,7 @@ document.getElementById('cookNextBtn').addEventListener('click', function() {
   var r = null;
   for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { r = recipes[i]; break; } }
   if (!r) return;
-  if (cookStep === -1) { cookStep = 0; renderCookScreen(r); return; }
+  if (cookStep === -1) { cookStep = 0; r.cookCount = (r.cookCount || 0) + 1; persist(); saveToCloud(r); renderCookScreen(r); return; }
   if (cookStep >= r.method.length - 1) {
     if (wakeLock) { try { wakeLock.release(); } catch(e) {} wakeLock = null; }
     openRecipe(currentRecipeId);
@@ -1555,6 +1634,7 @@ document.getElementById('cookPrevBtn').addEventListener('click', function() {
 document.getElementById('homeTitle').addEventListener('click', function() {
   activeCategory = 'All';
   activeTag = null;
+  homeView = 'all';
   ingredientSearchActive = false;
   document.getElementById('ingredientSearchBar').style.display = 'none';
   document.getElementById('ingredientSearchBtn').style.background = 'rgba(0,0,0,0.05)';
@@ -2008,15 +2088,79 @@ function addCategory() {
   renderCatModal();
 }
 
+function renderHomeTabs() {
+  document.querySelectorAll('.home-view-tab').forEach(function(btn) {
+    btn.classList.toggle('active', btn.dataset.view === homeView);
+  });
+}
+
+function renderCategoryBrowser() {
+  var bar = document.getElementById('categoryBar');
+  bar.style.display = 'none';
+  bar.innerHTML = '';
+  var list = document.getElementById('recipeList');
+  var sortedCats = categories.slice().sort(function(a, b) { return a.localeCompare(b); });
+  if (!sortedCats.length) {
+    list.innerHTML = '<div class="empty-state"><div class="empty-icon">🏷️</div><div class="empty-title">No categories yet</div><div class="empty-sub">Add one from the menu</div></div>';
+    return;
+  }
+  var html = '<div class="browse-list">';
+  for (var i = 0; i < sortedCats.length; i++) {
+    var cat = sortedCats[i];
+    var count = recipes.filter(function(r) {
+      var cs = Array.isArray(r.categories) && r.categories.length ? r.categories : (r.category ? [r.category] : []);
+      return cs.indexOf(cat) !== -1;
+    }).length;
+    html += '<div class="browse-row" data-cat="' + cat + '"><span class="browse-row-name">' + cat + '</span><span class="browse-row-count">' + count + '</span></div>';
+  }
+  html += '</div>';
+  list.innerHTML = html;
+  list.querySelectorAll('.browse-row').forEach(function(row) {
+    row.addEventListener('click', function() {
+      activeCategory = this.dataset.cat;
+      activeTag = null;
+      homeView = 'all';
+      renderList();
+    });
+  });
+}
+
+function renderTagBrowser() {
+  var bar = document.getElementById('categoryBar');
+  bar.style.display = 'none';
+  bar.innerHTML = '';
+  var list = document.getElementById('recipeList');
+  var counts = {};
+  recipes.forEach(function(r) { (r.tags || []).forEach(function(t) { counts[t] = (counts[t] || 0) + 1; }); });
+  var tagNames = Object.keys(counts).sort(function(a, b) { return a.localeCompare(b); });
+  if (!tagNames.length) {
+    list.innerHTML = '<div class="empty-state"><div class="empty-icon">🏷️</div><div class="empty-title">No tags yet</div><div class="empty-sub">Add tags from a recipe</div></div>';
+    return;
+  }
+  var html = '<div class="browse-chip-wrap">';
+  for (var i = 0; i < tagNames.length; i++) {
+    html += '<span class="browse-tag-chip" data-tag="' + tagNames[i] + '"><span>' + tagNames[i] + '</span><span class="browse-tag-count">' + counts[tagNames[i]] + '</span></span>';
+  }
+  html += '</div>';
+  list.innerHTML = html;
+  list.querySelectorAll('.browse-tag-chip').forEach(function(chip) {
+    chip.addEventListener('click', function() {
+      activeTag = this.dataset.tag;
+      activeCategory = 'All';
+      homeView = 'all';
+      renderList();
+    });
+  });
+}
+
 function renderList() {
+  renderHomeTabs();
+  if (homeView === 'categories') { renderCategoryBrowser(); return; }
+  if (homeView === 'tags') { renderTagBrowser(); return; }
   buildCategories();
   var q = document.getElementById('searchInput').value.toLowerCase().trim();
   var list = document.getElementById('recipeList');
-  var sorted = recipes.slice().sort(function(a, b) {
-    var aDate = a.lastOpened || a.savedAt || '';
-    var bDate = b.lastOpened || b.savedAt || '';
-    return bDate > aDate ? 1 : -1;
-  });
+  var sorted = sortRecipes(recipes);
   var filtered = sorted.filter(function(r) {
     var rCatsF = Array.isArray(r.categories) ? r.categories : (r.category ? [r.category] : []);
     var matchCat = activeCategory === 'All' || activeCategory === '__favourites__' ? true : rCatsF.indexOf(activeCategory) !== -1;
@@ -2129,7 +2273,7 @@ function openRecipe(id) {
     });
   }
   document.querySelectorAll('#detailBody .tag-chip[data-tag]').forEach(function(chip) {
-    chip.addEventListener('click', function() { activeTag = this.dataset.tag; showScreen('homeScreen'); });
+    chip.addEventListener('click', function() { activeTag = this.dataset.tag; homeView = 'all'; showScreen('homeScreen'); });
   });
   showScreen('detailScreen');
 }
