@@ -848,9 +848,23 @@ var P_MEAL_TITLE = {
   bake: ['dessert','cake','cupcake','cookie','biscuit','brownie','muffin','pudding','fudge','cheesecake','donut','doughnut','macaron','meringue','custard','sorbet','gelato','truffle','trifle','pavlova','crumble','caramel','candy','frosting','icing','cobbler','tiramisu','sundae','bread','roll','bun','scone','loaf','pastry','croissant','pretzel','focaccia','bagel','sourdough','brioche','dough','bake']
 };
 var P_SWEET_ING = ['cocoa','chocolate','vanilla','icing','caster','powdered','confectioner','marshmallow','sprinkle'];
+function pCatTags(r) { return pTokens([].concat(Array.isArray(r.categories) ? r.categories : [], r.category ? [r.category] : [], Array.isArray(r.tags) ? r.tags : []).join(' ')); }
+var P_EXCLUDE_TITLE_WORDS = ['sauce','dressing','vinaigrette','relish','chutney','salsa','pesto','marinade','dukkah','jam','preserve','pickle','pickled','condiment','rub','seasoning','oil','syrup','butter','curd','gravy','mayonnaise','mayo','compote'];
+var P_NUT_WORDS = ['almond','cashew','walnut','pecan','peanut','pistachio','hazelnut','macadamia','nut'];
+var P_NUT_MODIFIERS = ['roasted','spiced','candied','honey','glazed','toasted','sugared','spicy','mix','mixed','snack','mixture'];
+function pIsCondiment(r) {
+  var t = pCatTags(r);
+  if (t.indexOf('condiment') !== -1 || t.indexOf('sauce') !== -1 || t.indexOf('nut') !== -1) return true;
+  var tt = pTokens(r.title || '');
+  if (tt.some(function(w) { return P_EXCLUDE_TITLE_WORDS.indexOf(w) !== -1; })) return true;
+  var hasNut = tt.some(function(w) { return P_NUT_WORDS.indexOf(w) !== -1; });
+  var hasMod = tt.some(function(w) { return P_NUT_MODIFIERS.indexOf(w) !== -1; });
+  if (hasNut && (hasMod || tt.length <= 3)) return true;
+  return false;
+}
 function pRecipeMeals(r) {
   var found = {};
-  var catToks = pTokens([].concat(Array.isArray(r.categories) ? r.categories : [], r.category ? [r.category] : [], Array.isArray(r.tags) ? r.tags : []).join(' '));
+  var catToks = pCatTags(r);
   catToks.forEach(function(w) { if (P_MEAL_CAT[w]) found[P_MEAL_CAT[w]] = true; });
   if (!Object.keys(found).length) {
     var tt = pTokens(r.title || '');
@@ -892,6 +906,7 @@ function renderPantry() {
   var staples = document.getElementById('pantryStaples').checked;
   var rows = [];
   recipes.forEach(function(r) {
+    if (pIsCondiment(r)) return;
     if (pantryCat && pRecipeMeals(r).indexOf(pantryCat) === -1) return;
     var m = pMatchRecipe(r, chips, staples);
     if (m.chipHits > 0 && m.total > 0) { m.r = r; rows.push(m); }
