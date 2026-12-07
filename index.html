@@ -357,8 +357,8 @@ var pendingRecipe = null;
 try { recipes = JSON.parse(localStorage.getItem('recipes') || '[]'); } catch(e) { recipes = []; }
 try { categories = JSON.parse(localStorage.getItem('categories') || '[]'); } catch(e) { categories = []; }
 
-function persist() {
-  // Strip photos before saving to localStorage to avoid quota errors
+function saveLocal() {
+  // Photos live in the cloud and the photo cache, never in localStorage (it is tiny on phones)
   var recipesForStorage = recipes.map(function(r) {
     var copy = {};
     for (var k in r) { if (k !== 'photo' && k !== 'sourcePhoto') copy[k] = r[k]; }
@@ -368,10 +368,69 @@ function persist() {
     localStorage.setItem('recipes', JSON.stringify(recipesForStorage));
     localStorage.setItem('categories', JSON.stringify(categories));
   } catch(e) {
-    // localStorage full - clear and try again without recipes
     try { localStorage.removeItem('recipes'); } catch(e2) {}
   }
+}
+
+function persist() {
+  saveLocal();
   syncCategoriesToCloud();
+}
+
+// Photo cache in IndexedDB so photos show instantly on later launches
+var photoDB = null;
+function openPhotoDB(cb) {
+  try {
+    var req = indexedDB.open('rapaport-photos', 1);
+    req.onupgradeneeded = function() { req.result.createObjectStore('photos'); };
+    req.onsuccess = function() { photoDB = req.result; cb(); };
+    req.onerror = function() { cb(); };
+    req.onblocked = function() { cb(); };
+  } catch(e) { cb(); }
+}
+function cachePhotos(list) {
+  if (!photoDB) return;
+  try {
+    var tx = photoDB.transaction('photos', 'readwrite');
+    var st = tx.objectStore('photos');
+    st.clear();
+    list.forEach(function(r) {
+      if (r.photo || r.sourcePhoto) st.put({ photo: r.photo || '', sourcePhoto: r.sourcePhoto || '' }, r.id);
+    });
+  } catch(e) {}
+}
+function cacheOne(r) {
+  if (!photoDB || !r || !r.id) return;
+  if (!('photo' in r) && !('sourcePhoto' in r)) return;
+  try {
+    var st = photoDB.transaction('photos', 'readwrite').objectStore('photos');
+    if (r.photo || r.sourcePhoto) st.put({ photo: r.photo || '', sourcePhoto: r.sourcePhoto || '' }, r.id);
+    else st.delete(r.id);
+  } catch(e) {}
+}
+function uncacheOne(id) {
+  if (!photoDB) return;
+  try { photoDB.transaction('photos', 'readwrite').objectStore('photos').delete(id); } catch(e) {}
+}
+function loadCachedPhotos(cb) {
+  if (!photoDB) { cb(); return; }
+  try {
+    var st = photoDB.transaction('photos', 'readonly').objectStore('photos');
+    var req = st.openCursor();
+    req.onsuccess = function(e) {
+      var cur = e.target.result;
+      if (!cur) { cb(); return; }
+      for (var i = 0; i < recipes.length; i++) {
+        if (recipes[i].id === cur.key) {
+          if (!recipes[i].photo && cur.value.photo) recipes[i].photo = cur.value.photo;
+          if (!recipes[i].sourcePhoto && cur.value.sourcePhoto) recipes[i].sourcePhoto = cur.value.sourcePhoto;
+          break;
+        }
+      }
+      cur.continue();
+    };
+    req.onerror = function() { cb(); };
+  } catch(e) { cb(); }
 }
 
 function syncCategoriesToCloud() {
@@ -1494,11 +1553,13 @@ function saveRecipe() {
 }
 
 function saveToCloud(recipe) {
+  try { cacheOne(recipe); } catch(e) {}
   try {
     fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recipe) }).catch(function() {});
   } catch(e) {}
 }
 function deleteFromCloud(id) {
+  try { uncacheOne(id); } catch(e) {}
   try {
     fetch('/api/recipes', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).catch(function() {});
   } catch(e) {}
@@ -1510,8 +1571,8 @@ function syncFromCloud() {
     fetch('/api/recipes').then(function(r) { return r.json(); }).then(function(data) {
       if (data.recipes && data.recipes.length) {
         recipes = data.recipes;
-        localStorage.setItem('recipes', JSON.stringify(recipes));
         try { renderList(); } catch(e) {}
+        try { saveLocal(); cachePhotos(recipes); } catch(e) {}
       }
     }).catch(function() {});
   } catch(e) {}
@@ -1527,7 +1588,17 @@ function syncFromCloud() {
 }
 
 try { renderList(); } catch(e) { console.error(e); }
-syncFromCloud();
+var syncStarted = false;
+function startSync() { if (syncStarted) return; syncStarted = true; syncFromCloud(); }
+setTimeout(startSync, 1500);
+try {
+  openPhotoDB(function() {
+    loadCachedPhotos(function() {
+      try { renderList(); } catch(e) {}
+      startSync();
+    });
+  });
+} catch(e) { startSync(); }
 
 // Pinch-to-zoom, drag and double-tap for the original recipe photo
 var srcZ = { s: 1, tx: 0, ty: 0 };
