@@ -396,6 +396,9 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <img id="sourcePhotoFull" style="width:100%;max-height:80vh;object-fit:contain;display:block;transform-origin:0 0;touch-action:none;-webkit-user-select:none;user-select:none" src="" draggable="false">
     </div>
     <button id="sourcePhotoClose" style="position:absolute;top:-12px;right:-12px;width:32px;height:32px;border-radius:50%;background:#fff;border:none;font-size:18px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.15)">×</button>
+    <button id="sourcePhotoPrev" style="display:none;position:absolute;top:50%;left:4px;transform:translateY(-50%);width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.9);border:none;font-size:18px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.25)">&larr;</button>
+    <button id="sourcePhotoNext" style="display:none;position:absolute;top:50%;right:4px;transform:translateY(-50%);width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.9);border:none;font-size:18px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.25)">&rarr;</button>
+    <div id="sourcePhotoCounter" style="display:none;position:absolute;bottom:-28px;left:0;right:0;text-align:center;color:#fff;font-size:12px;font-family:Lora,serif"></div>
   </div>
 </div>
 
@@ -421,6 +424,11 @@ var pendingRecipe = null;
 
 // A subhead (e.g. Marinade, Icing) is stored in the ingredients list as a line starting with "## "
 function isHead(s) { return typeof s === 'string' && /^##(\s|$)/.test(s); }
+function srcPhotosOf(r) {
+  if (r && Array.isArray(r.sourcePhotos)) return r.sourcePhotos.filter(Boolean);
+  if (r && r.sourcePhoto) return [r.sourcePhoto];
+  return [];
+}
 function headText(s) { return String(s).replace(/^##\s*/, ''); }
 
 // Drag handles on editable list rows (ingredients, subheads, method steps)
@@ -494,7 +502,7 @@ function saveLocal() {
   // Photos live in the cloud and the photo cache, never in localStorage (it is tiny on phones)
   var recipesForStorage = recipes.map(function(r) {
     var copy = {};
-    for (var k in r) { if (k !== 'photo' && k !== 'sourcePhoto') copy[k] = r[k]; }
+    for (var k in r) { if (k !== 'photo' && k !== 'sourcePhoto' && k !== 'sourcePhotos') copy[k] = r[k]; }
     return copy;
   });
   try {
@@ -528,16 +536,18 @@ function cachePhotos(list) {
     var st = tx.objectStore('photos');
     st.clear();
     list.forEach(function(r) {
-      if (r.photo || r.sourcePhoto) st.put({ photo: r.photo || '', sourcePhoto: r.sourcePhoto || '' }, r.id);
+      var sp = srcPhotosOf(r);
+      if (r.photo || sp.length) st.put({ photo: r.photo || '', sourcePhotos: sp }, r.id);
     });
   } catch(e) {}
 }
 function cacheOne(r) {
   if (!photoDB || !r || !r.id) return;
-  if (!('photo' in r) && !('sourcePhoto' in r)) return;
+  var sp = srcPhotosOf(r);
+  if (!('photo' in r) && !('sourcePhoto' in r) && !('sourcePhotos' in r)) return;
   try {
     var st = photoDB.transaction('photos', 'readwrite').objectStore('photos');
-    if (r.photo || r.sourcePhoto) st.put({ photo: r.photo || '', sourcePhoto: r.sourcePhoto || '' }, r.id);
+    if (r.photo || sp.length) st.put({ photo: r.photo || '', sourcePhotos: sp }, r.id);
     else st.delete(r.id);
   } catch(e) {}
 }
@@ -556,7 +566,8 @@ function loadCachedPhotos(cb) {
       for (var i = 0; i < recipes.length; i++) {
         if (recipes[i].id === cur.key) {
           if (!recipes[i].photo && cur.value.photo) recipes[i].photo = cur.value.photo;
-          if (!recipes[i].sourcePhoto && cur.value.sourcePhoto) recipes[i].sourcePhoto = cur.value.sourcePhoto;
+          if (!srcPhotosOf(recipes[i]).length && cur.value.sourcePhotos && cur.value.sourcePhotos.length) recipes[i].sourcePhotos = cur.value.sourcePhotos;
+          else if (!srcPhotosOf(recipes[i]).length && cur.value.sourcePhoto) recipes[i].sourcePhoto = cur.value.sourcePhoto;
           break;
         }
       }
@@ -677,7 +688,7 @@ function openManualEntry() {
     '<input class="edit-title-input" id="manUrlInput" placeholder="https://..." type="url" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
     '<div class="edit-field-label">Original Recipe Photo</div>' +
     '<div id="manSourcePhotoPreview" style="margin-bottom:8px"></div>' +
-    '<label class="photo-upload-btn" style="display:inline-block;cursor:pointer">📎 Attach photo<input type="file" accept="image/*" id="manSourcePhotoInput" style="display:none"></label>' +
+    '<label class="photo-upload-btn" id="manSourcePhotoLabel" style="display:inline-block;cursor:pointer">📎 Attach photo<input type="file" accept="image/*" multiple id="manSourcePhotoInput" style="display:none"></label>' +
     '<div class="edit-field-label">Categories</div>' +
     '<div class="cat-chips-wrap" style="margin-bottom:8px" id="manCatChips">' +
     categories.map(function(c) { return '<button class="det-cat-chip" data-cat="' + c + '">' + c + '</button>'; }).join('') +
@@ -762,25 +773,50 @@ function openManualEntry() {
     list.appendChild(div); refreshMove(list); ta.focus();
   });
 
-  var manSourcePhoto = '';
-  document.getElementById('manSourcePhotoInput').addEventListener('change', function() {
-    var file = this.files && this.files[0]; if (!file) return;
-    var fr = new FileReader();
-    fr.onload = function() {
-      var img = new Image();
-      img.onload = function() {
-        var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
-        var cv = document.createElement('canvas');
-        cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
-        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        manSourcePhoto = cv.toDataURL('image/jpeg', 0.8);
-        document.getElementById('manSourcePhotoPreview').innerHTML =
-          '<img src="' + manSourcePhoto + '" style="width:100%;max-height:180px;object-fit:cover;border-radius:10px;display:block;margin-bottom:8px">';
+  var manSourcePhotos = [];
+  function renderManSourcePreview() {
+    var prev = document.getElementById('manSourcePhotoPreview');
+    var label = document.getElementById('manSourcePhotoLabel');
+    if (!manSourcePhotos.length) { prev.innerHTML = ''; }
+    else {
+      prev.innerHTML = '<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">' + manSourcePhotos.map(function(p, i) {
+        return '<div style="position:relative;flex-shrink:0"><img src="' + p + '" style="width:100px;height:100px;object-fit:cover;border-radius:10px;display:block;background:rgba(0,0,0,0.03)">' +
+          '<button class="man-src-rm" data-i="' + i + '" style="position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;background:#fff;border:none;color:rgba(220,80,60,0.8);font-size:14px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,0.25)">×</button></div>';
+      }).join('') + '</div>';
+      prev.querySelectorAll('.man-src-rm').forEach(function(btn) {
+        btn.addEventListener('click', function() { manSourcePhotos.splice(parseInt(this.dataset.i), 1); renderManSourcePreview(); });
+      });
+    }
+    label.style.display = manSourcePhotos.length < 5 ? 'inline-block' : 'none';
+    label.innerHTML = (manSourcePhotos.length ? '📎 Add another photo' : '📎 Attach photo') + '<input type="file" accept="image/*" multiple id="manSourcePhotoInput" style="display:none">';
+    document.getElementById('manSourcePhotoInput').addEventListener('change', onManSourceChange);
+  }
+  function onManSourceChange() {
+    var files = this.files ? Array.prototype.slice.call(this.files) : [];
+    if (!files.length) return;
+    var remaining = Math.max(0, 5 - manSourcePhotos.length);
+    files = files.slice(0, remaining);
+    var done = 0;
+    if (!files.length) return;
+    files.forEach(function(file) {
+      var fr = new FileReader();
+      fr.onload = function() {
+        var img = new Image();
+        img.onload = function() {
+          var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+          var cv = document.createElement('canvas');
+          cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          manSourcePhotos.push(cv.toDataURL('image/jpeg', 0.8));
+          done++;
+          if (done === files.length) renderManSourcePreview();
+        };
+        img.src = fr.result;
       };
-      img.src = fr.result;
-    };
-    fr.readAsDataURL(file);
-  });
+      fr.readAsDataURL(file);
+    });
+  }
+  document.getElementById('manSourcePhotoInput').addEventListener('change', onManSourceChange);
 
   document.getElementById('manSaveBtn').addEventListener('click', function() {
     var title = document.getElementById('manTitleInput').value.trim();
@@ -806,7 +842,7 @@ function openManualEntry() {
       method: method,
       notes: document.getElementById('manNotesInput').value,
       photo: '',
-      sourcePhoto: manSourcePhoto,
+      sourcePhotos: manSourcePhotos.slice(),
       tags: manTags.slice(),
       id: Date.now().toString(),
       savedAt: new Date().toISOString()
@@ -1670,13 +1706,18 @@ function openEditScreen() {
   }
   photoSection += '</div>';
 
-  var sourcePhotoEditSection = '<div class="edit-field-label">Original Recipe Photo</div>';
-  if (r.sourcePhoto) {
-    sourcePhotoEditSection += '<img src="' + r.sourcePhoto + '" style="width:100%;max-height:200px;object-fit:contain;border-radius:12px;display:block;margin-bottom:8px;background:rgba(0,0,0,0.03)">';
-    sourcePhotoEditSection += '<label class="photo-upload-btn" style="cursor:pointer;display:inline-block">📎 Change photo<input type="file" accept="image/*" id="editSourcePhotoInput" style="display:none"></label>';
-    sourcePhotoEditSection += '<button class="photo-remove-btn" id="removeEditSourcePhotoBtn">Remove</button>';
+  var editSrcPhotos = srcPhotosOf(r);
+  var sourcePhotoEditSection = '<div class="edit-field-label">Original Recipe Photo' + (editSrcPhotos.length ? ' (' + editSrcPhotos.length + '/5)' : '') + '</div>';
+  if (editSrcPhotos.length) {
+    sourcePhotoEditSection += '<div style="display:flex;gap:8px;overflow-x:auto;margin-bottom:8px;padding-bottom:2px">' + editSrcPhotos.map(function(p, i) {
+      return '<div style="position:relative;flex-shrink:0"><img src="' + p + '" style="width:100px;height:100px;object-fit:cover;border-radius:10px;display:block;background:rgba(0,0,0,0.03)">' +
+        '<button class="edit-src-rm" data-i="' + i + '" style="position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;background:#fff;border:none;color:rgba(220,80,60,0.8);font-size:14px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,0.25)">×</button></div>';
+    }).join('') + '</div>';
+  }
+  if (editSrcPhotos.length < 5) {
+    sourcePhotoEditSection += '<label class="photo-upload-btn" style="cursor:pointer;display:inline-block">📎 ' + (editSrcPhotos.length ? 'Add another photo' : 'Attach original recipe photo') + '<input type="file" accept="image/*" multiple id="editSourcePhotoInput" style="display:none"></label>';
   } else {
-    sourcePhotoEditSection += '<label class="photo-upload-btn" style="cursor:pointer;display:inline-block">📎 Attach original recipe photo<input type="file" accept="image/*" id="editSourcePhotoInput" style="display:none"></label>';
+    sourcePhotoEditSection += '<div style="font-size:12px;color:rgba(0,0,0,0.4);font-family:Lora,serif">Up to 5 photos — remove one to add another.</div>';
   }
 
   var body = document.getElementById('editBody');
@@ -1764,35 +1805,49 @@ function openEditScreen() {
   var editSourceInput = document.getElementById('editSourcePhotoInput');
   if (editSourceInput) {
     editSourceInput.addEventListener('change', function() {
-      var file = this.files && this.files[0]; if (!file) return;
-      var fr = new FileReader();
-      fr.onload = function() {
-        var img = new Image();
-        img.onload = function() {
-          var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
-          var cv = document.createElement('canvas');
-          cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
-          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-          for (var i = 0; i < recipes.length; i++) {
-            if (recipes[i].id === currentRecipeId) { recipes[i].sourcePhoto = cv.toDataURL('image/jpeg', 0.8); break; }
-          }
-          openEditScreen();
+      var files = this.files ? Array.prototype.slice.call(this.files) : [];
+      if (!files.length) return;
+      var r2 = null;
+      for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { r2 = recipes[i]; break; } }
+      if (!r2) return;
+      if (!Array.isArray(r2.sourcePhotos)) r2.sourcePhotos = srcPhotosOf(r2);
+      var remaining = Math.max(0, 5 - r2.sourcePhotos.length);
+      files = files.slice(0, remaining);
+      var done = 0;
+      if (!files.length) { openEditScreen(); return; }
+      files.forEach(function(file) {
+        var fr = new FileReader();
+        fr.onload = function() {
+          var img = new Image();
+          img.onload = function() {
+            var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+            var cv = document.createElement('canvas');
+            cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            r2.sourcePhotos.push(cv.toDataURL('image/jpeg', 0.8));
+            delete r2.sourcePhoto;
+            done++;
+            if (done === files.length) openEditScreen();
+          };
+          img.src = fr.result;
         };
-        img.src = fr.result;
-      };
-      fr.readAsDataURL(file);
+        fr.readAsDataURL(file);
+      });
     });
   }
 
-  var removeEditSourceBtn = document.getElementById('removeEditSourcePhotoBtn');
-  if (removeEditSourceBtn) {
-    removeEditSourceBtn.addEventListener('click', function() {
-      for (var i = 0; i < recipes.length; i++) {
-        if (recipes[i].id === currentRecipeId) { recipes[i].sourcePhoto = ''; break; }
-      }
+  body.querySelectorAll('.edit-src-rm').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var r2 = null;
+      for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { r2 = recipes[i]; break; } }
+      if (!r2) return;
+      var photos = srcPhotosOf(r2);
+      photos.splice(parseInt(this.dataset.i), 1);
+      r2.sourcePhotos = photos;
+      delete r2.sourcePhoto;
       openEditScreen();
     });
-  }
+  });
 
   var removeBtn = document.getElementById('removePhotoBtn');
   if (removeBtn) {
@@ -2024,7 +2079,7 @@ function openRecipe(id) {
   if (r.url) heroMeta.innerHTML += '<a href="' + r.url + '" target="_blank" style="font-size:11px;color:rgba(255,255,255,0.7);text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.3)">View original ↗</a>';
   var authorHtml = '';
   var photoHtml = '';
-  var sourcePhotoHtml = r.sourcePhoto ? '<div style="margin-bottom:20px"><div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:rgba(0,0,0,0.3);margin-bottom:8px">Original Recipe</div><img src="' + r.sourcePhoto + '" id="sourcePhotoThumb" style="width:100%;border-radius:10px;display:block;cursor:pointer"></div>' : '';
+  var detailSrcPhotos = srcPhotosOf(r);
   var ingHtml = r.ingredients.map(function(ing) { if (isHead(ing)) return '<div style="font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:16px 0 2px;font-family:Lora,serif">' + headText(ing) + '</div>'; return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:0.5px solid rgba(0,0,0,0.05)"><span style="width:4px;height:4px;background:#4a7c59;border-radius:50%;flex-shrink:0"></span><span style="font-size:13px;color:#1a1a1a;font-family:Lora,serif;line-height:1.4">' + ing + '</span></div>'; }).join('');
   var methHtml = r.method.map(function(s, i) { return '<div class="method-row"><div class="step-num">0' + (i + 1) + '</div><div class="step-text">' + s + '</div></div>'; }).join('');
   var rCatTags = Array.isArray(r.categories) && r.categories.length ? r.categories : (r.category ? [r.category] : []);
@@ -2037,7 +2092,7 @@ function openRecipe(id) {
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Ingredients</div><div class="detail-section-line"></div></div>' + ingHtml + '</div>' +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Method</div><div class="detail-section-line"></div></div>' + methHtml + '</div>' +
     notesSection + catSection + tagsHtml +
-    (r.sourcePhoto ? '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Original Recipe</div><div class="detail-section-line"></div></div><img src="' + r.sourcePhoto + '" id="sourcePhotoThumb" style="width:100%;border-radius:10px;display:block;cursor:pointer"></div>' : '');
+    (detailSrcPhotos.length ? '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Original Recipe</div><div class="detail-section-line"></div></div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">' + detailSrcPhotos.map(function(p, i) { return '<img src="' + p + '" class="sourcePhotoThumb" data-i="' + i + '" style="width:' + (detailSrcPhotos.length > 1 ? '120px;height:120px;object-fit:cover' : '100%;height:auto') + ';border-radius:10px;display:block;cursor:pointer;flex-shrink:0">'; }).join('') + '</div></div>' : '');
 
   // Wire favourite button
   var favBtn = document.getElementById('favBtn');
@@ -2067,16 +2122,12 @@ function openRecipe(id) {
     var btn = this;
     setTimeout(function() { btn.textContent = 'Save notes'; }, 1500);
   });
-  if (r.sourcePhoto) {
-    var fullImg = document.getElementById('sourcePhotoFull');
-    if (fullImg) fullImg.src = r.sourcePhoto;
-    var thumb = document.getElementById('sourcePhotoThumb');
-    if (thumb) thumb.addEventListener('click', function() { try { resetSrcZoom(); } catch(e) {} document.getElementById('sourcePhotoModal').classList.add('open'); });
+  if (detailSrcPhotos.length) {
+    currentSrcPhotos = detailSrcPhotos;
+    document.querySelectorAll('.sourcePhotoThumb').forEach(function(thumb) {
+      thumb.addEventListener('click', function() { openSrcPhotoModal(parseInt(this.dataset.i) || 0); });
+    });
   }
-  var spClose = document.getElementById('sourcePhotoClose');
-  if (spClose) spClose.addEventListener('click', function() { document.getElementById('sourcePhotoModal').classList.remove('open'); });
-  var spModal = document.getElementById('sourcePhotoModal');
-  if (spModal) spModal.addEventListener('click', function(e) { if (e.target === this) this.classList.remove('open'); });
   document.querySelectorAll('#detailBody .tag-chip[data-tag]').forEach(function(chip) {
     chip.addEventListener('click', function() { activeTag = this.dataset.tag; showScreen('homeScreen'); });
   });
@@ -2270,6 +2321,40 @@ try {
     });
   });
 } catch(e) { startSync(); }
+
+// Multiple original-recipe photos: navigation + modal state (bound once, state updated per recipe)
+var currentSrcPhotos = [];
+var currentSrcIndex = 0;
+function showSrcPhoto(idx) {
+  if (!currentSrcPhotos.length) return;
+  if (idx < 0) idx = currentSrcPhotos.length - 1;
+  if (idx >= currentSrcPhotos.length) idx = 0;
+  currentSrcIndex = idx;
+  var img = document.getElementById('sourcePhotoFull');
+  if (img) img.src = currentSrcPhotos[idx];
+  try { resetSrcZoom(); } catch(e) {}
+  var counter = document.getElementById('sourcePhotoCounter');
+  var prevBtn = document.getElementById('sourcePhotoPrev'), nextBtn = document.getElementById('sourcePhotoNext');
+  var multi = currentSrcPhotos.length > 1;
+  if (counter) { counter.style.display = multi ? 'block' : 'none'; counter.textContent = (idx + 1) + ' / ' + currentSrcPhotos.length; }
+  if (prevBtn) prevBtn.style.display = multi ? 'flex' : 'none';
+  if (nextBtn) nextBtn.style.display = multi ? 'flex' : 'none';
+}
+function openSrcPhotoModal(idx) {
+  showSrcPhoto(idx || 0);
+  var m = document.getElementById('sourcePhotoModal');
+  if (m) m.classList.add('open');
+}
+(function() {
+  var prevBtn = document.getElementById('sourcePhotoPrev');
+  if (prevBtn) prevBtn.addEventListener('click', function(e) { e.stopPropagation(); showSrcPhoto(currentSrcIndex - 1); });
+  var nextBtn = document.getElementById('sourcePhotoNext');
+  if (nextBtn) nextBtn.addEventListener('click', function(e) { e.stopPropagation(); showSrcPhoto(currentSrcIndex + 1); });
+  var closeBtn = document.getElementById('sourcePhotoClose');
+  if (closeBtn) closeBtn.addEventListener('click', function() { document.getElementById('sourcePhotoModal').classList.remove('open'); });
+  var modal = document.getElementById('sourcePhotoModal');
+  if (modal) modal.addEventListener('click', function(e) { if (e.target === this) this.classList.remove('open'); });
+})();
 
 // Pinch-to-zoom, drag and double-tap for the original recipe photo
 var srcZ = { s: 1, tx: 0, ty: 0 };
