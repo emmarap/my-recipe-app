@@ -2679,6 +2679,18 @@ function saveRecipe() {
 // two different saves of the same recipe from ever being in flight to the server at once.
 var cloudSaveTimers = {};
 var cloudSaveChain = {};
+// Sends many recipe changes as ONE request (used by the name-repair migration, which used to fire one
+// request per recipe on every app open). Photos are left out; the server keeps the stored ones.
+function saveBatchToCloud(list) {
+  if (!list || !list.length) return;
+  var slim = list.map(function(r) {
+    try { cacheOne(r); } catch(e) {}
+    var c = {};
+    for (var k in r) { if (k !== 'photo' && k !== 'sourcePhoto' && k !== 'sourcePhotos') c[k] = r[k]; }
+    return c;
+  });
+  fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ batch: slim }) }).catch(function() {});
+}
 function saveToCloud(recipe) {
   try { cacheOne(recipe); } catch(e) {}
   if (!recipe || !recipe.id) return;
@@ -2769,6 +2781,8 @@ function dedupeList(list) {
 }
 function fixStaleCategoryAndRegionNames() {
   var changed = false;
+  var touchedRecipes = [];
+  function markTouched(r) { if (touchedRecipes.indexOf(r) === -1) touchedRecipes.push(r); }
   var dedupedCats = dedupeList(categories);
   if (dedupedCats.length !== categories.length) { categories = dedupedCats; changed = true; }
   var dedupedRegs = dedupeList(regions);
@@ -2777,15 +2791,15 @@ function fixStaleCategoryAndRegionNames() {
     var cs = Array.isArray(r.categories) ? r.categories.slice() : (r.category ? [r.category] : []);
     if (cs.length) {
       var catResult = reconcileNames(cs, categories);
-      if (catResult.touched) { r.categories = catResult.list; r.category = catResult.list[0] || ''; changed = true; saveToCloud(r); }
+      if (catResult.touched) { r.categories = catResult.list; r.category = catResult.list[0] || ''; changed = true; markTouched(r); }
     }
     var rs = Array.isArray(r.regions) ? r.regions.slice() : [];
     if (rs.length) {
       var regResult = reconcileNames(rs, regions);
-      if (regResult.touched) { r.regions = regResult.list; changed = true; saveToCloud(r); }
+      if (regResult.touched) { r.regions = regResult.list; changed = true; markTouched(r); }
     }
   });
-  if (changed) { persist(); try { renderList(); } catch(e) {} }
+  if (changed) { persist(); saveBatchToCloud(touchedRecipes); try { renderList(); } catch(e) {} }
 }
 try { fixStaleCategoryAndRegionNames(); } catch(e) {}
 
