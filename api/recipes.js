@@ -115,7 +115,16 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
-      const { recipes } = await getRecipesWithEtag();
+      const { recipes, etag } = await getRecipesWithEtag();
+      // Photos make this payload large. If the browser already has this exact version,
+      // reply 304 with no body so opening the app doesn't re-download everything.
+      if (etag) {
+        const norm = s => String(s || '').replace(/^W\//, '');
+        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', 'no-cache');
+        const inm = req.headers && req.headers['if-none-match'];
+        if (inm && norm(inm) === norm(etag)) return res.status(304).end();
+      }
       return res.status(200).json({ recipes });
     }
     if (req.method === 'POST') {
