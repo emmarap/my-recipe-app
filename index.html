@@ -140,6 +140,9 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .edit-notes-ta:focus { border-color: rgba(74,124,89,0.3); }
 .edit-notes-ta::placeholder { color: rgba(0,0,0,0.15); }
 .save-all-btn { width: 100%; background: #4a7c59; color: #f8f8f6; border: none; border-radius: 13px; padding: 17px; font-family: 'Lora', serif; font-size: 14px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; margin-top: 24px; }
+.tried-toggle { display: flex; background: rgba(0,0,0,0.05); border-radius: 10px; padding: 3px; margin-bottom: 18px; }
+.tried-opt { flex: 1; border: none; background: transparent; border-radius: 8px; padding: 9px 0; font-family: 'Lora', serif; font-size: 13px; color: rgba(0,0,0,0.45); cursor: pointer; }
+.tried-opt.on { background: #4a7c59; color: #fff; font-weight: 600; }
 .photo-upload-btn { display: inline-block; background: rgba(74,124,89,0.12); border: 1px solid rgba(74,124,89,0.25); color: #4a7c59; border-radius: 8px; padding: 8px 16px; font-family: 'Lora', serif; font-size: 12px; cursor: pointer; margin-bottom: 8px; }
 .tag-chip { display: inline-block; background: rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.1); color: rgba(0,0,0,0.45); border-radius: 20px; padding: 4px 10px; font-size: 11px; cursor: pointer; margin: 3px 3px 3px 0; font-family: 'Lora', serif; }
 .tag-chip:hover { background: rgba(0,0,0,0.08); }
@@ -2600,12 +2603,26 @@ function openRecipe(id) {
   var rTags = r.tags && r.tags.length ? r.tags : [];
   var tagsHtml = rTags.length ? '<div style="margin-bottom:20px">' + rTags.map(function(t) { return '<span class="tag-chip" data-tag="' + t + '">' + t + '</span>'; }).join('') + '</div>' : '';
   var notesSection = '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Notes</div><div class="detail-section-line"></div></div><textarea class="notes-ta" id="notesField" placeholder="Add notes, tips, variations…">' + notesVal.replace(/</g,'&lt;') + '</textarea><button class="notes-save-btn" id="saveNotesBtn">Save notes</button></div>';
-  document.getElementById('detailBody').innerHTML = ''  +
+  var triedToggleHtml = '<div class="tried-toggle" id="triedToggle">' +
+    '<button type="button" class="tried-opt' + (r.tried ? '' : ' on') + '" data-v="0">Not tried</button>' +
+    '<button type="button" class="tried-opt' + (r.tried ? ' on' : '') + '" data-v="1">✓ Tried</button></div>';
+  document.getElementById('detailBody').innerHTML = triedToggleHtml  +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Ingredients</div><div class="detail-section-line"></div></div>' + ingHtml + '</div>' +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Method</div><div class="detail-section-line"></div></div>' + methHtml + '</div>' +
     notesSection + catSection + regionSection + tagsHtml +
     (detailSrcPhotos.length ? '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Original Recipe</div><div class="detail-section-line"></div></div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">' + detailSrcPhotos.map(function(p, i) { return '<img src="' + p + '" class="sourcePhotoThumb" data-i="' + i + '" style="width:' + (detailSrcPhotos.length > 1 ? '120px;height:120px;object-fit:cover' : '100%;height:auto') + ';border-radius:10px;display:block;cursor:pointer;flex-shrink:0">'; }).join('') + '</div></div>' : '');
 
+  // Wire tried / not tried toggle
+  document.querySelectorAll('#triedToggle .tried-opt').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var rt = recipeById(currentRecipeId);
+      if (!rt) return;
+      rt.tried = this.dataset.v === '1';
+      document.querySelectorAll('#triedToggle .tried-opt').forEach(function(b) { b.classList.toggle('on', (b.dataset.v === '1') === rt.tried); });
+      persist();
+      saveToCloud(rt);
+    });
+  });
   // Wire favourite button
   var favBtn = document.getElementById('favBtn');
   if (favBtn) {
