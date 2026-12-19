@@ -1883,6 +1883,7 @@ document.getElementById('photoFileInput').addEventListener('change', function() 
       categories.push(val.trim());
       if (rc) { rc.categories = (rc.categories || []).concat([val.trim()]); rc.category = rc.categories[0] || ''; }
       persist();
+      editSkipCapture = true;
       openEditScreen();
     });
   }
@@ -1913,6 +1914,7 @@ document.getElementById('photoFileInput').addEventListener('change', function() 
   this.value = '';
 });
 
+var editSkipCapture = false;
 function captureEditForm(r2) {
   // Copy what is currently typed in the edit form back onto the recipe (without saving), keeping blank rows
   try {
@@ -1955,8 +1957,11 @@ function openEditScreen() {
   }
 
   // If this form is already on screen for this recipe, keep whatever has been typed so far
+  // (Skipped when the caller has just changed the recipe itself, e.g. added a row: re-reading the old form
+  // would throw that change away.)
   var eb = document.getElementById('editBody'), es = document.getElementById('editScreen');
-  if (eb && es && !es.classList.contains('hidden') && eb.dataset.rid === String(r.id)) captureEditForm(r);
+  if (editSkipCapture) editSkipCapture = false;
+  else if (eb && es && !es.classList.contains('hidden') && eb.dataset.rid === String(r.id)) captureEditForm(r);
 
   var rCats = Array.isArray(r.categories) ? r.categories : (r.category ? [r.category] : []);
   var catChips = categories.map(function(c) {
@@ -2205,6 +2210,7 @@ function openEditScreen() {
       var idx = Array.prototype.indexOf.call(rowEl.parentNode.children, rowEl);
       if (this.dataset.type === 'ing') r2.ingredients.splice(idx, 1);
       else r2.method.splice(idx, 1);
+      editSkipCapture = true;
       openEditScreen();
     });
   });
@@ -2215,6 +2221,7 @@ function openEditScreen() {
     if (!r2) return;
     captureEditForm(r2);
     r2.ingredients.push('');
+    editSkipCapture = true;
     openEditScreen();
     var tas = document.getElementById('ingList').querySelectorAll('textarea');
     if (tas.length) tas[tas.length - 1].focus();
@@ -2226,6 +2233,7 @@ function openEditScreen() {
     if (!r2) return;
     captureEditForm(r2);
     r2.ingredients.push('## ');
+    editSkipCapture = true;
     openEditScreen();
     var tas = document.getElementById('ingList').querySelectorAll('textarea');
     if (tas.length) tas[tas.length - 1].focus();
@@ -2237,6 +2245,7 @@ function openEditScreen() {
     if (!r2) return;
     captureEditForm(r2);
     r2.method.push('');
+    editSkipCapture = true;
     openEditScreen();
     var tas = document.getElementById('methList').querySelectorAll('textarea');
     if (tas.length) tas[tas.length - 1].focus();
