@@ -631,26 +631,45 @@ function openPhotoDB(cb) {
     req.onblocked = function() { cb(); };
   } catch(e) { cb(); }
 }
-function cachePhotos(list) {
-  if (!photoDB) return;
-  try {
-    var tx = photoDB.transaction('photos', 'readwrite');
-    var st = tx.objectStore('photos');
-    st.clear();
-    list.forEach(function(r) {
-      var sp = srcPhotosOf(r);
-      if (r.photo || sp.length) st.put({ photo: r.photo || '', sourcePhotos: sp }, r.id);
-    });
-  } catch(e) {}
+// Photos are no longer part of the recipe list the server sends: each recipe carries small flags
+// (hasPhoto, srcCount, photoRev) and its photos are fetched on demand, then kept in the cache below.
+// photoState tracks, per recipe id, which photo parts are loaded in memory and what the server last had.
+var photoState = {};
+function strSig(str) {
+  str = str || '';
+  var n = str.length;
+  if (!n) return '';
+  var step = Math.max(1, Math.floor(n / 48)), h = n;
+  for (var i = 0; i < n; i += step) h = (h * 31 + str.charCodeAt(i)) | 0;
+  return n + ':' + h;
 }
+function srcSigOf(r) { return srcPhotosOf(r).map(strSig).join(','); }
+function recipeById(id) {
+  for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === id) return recipes[i]; }
+  return null;
+}
+function markPhotosLoaded(r, part) {
+  var ps = photoState[r.id] || (photoState[r.id] = {});
+  if (part === 'main') { ps.main = true; ps.mainSig = strSig(r.photo); }
+  else { ps.src = true; ps.srcSig = srcSigOf(r); }
+}
+function cachePhotos(list) { list.forEach(function(r) { try { cacheOne(r); } catch(e) {} }); }
 function cacheOne(r) {
   if (!photoDB || !r || !r.id) return;
-  var sp = srcPhotosOf(r);
-  if (!('photo' in r) && !('sourcePhoto' in r) && !('sourcePhotos' in r)) return;
+  var ps = photoState[r.id] || {};
+  if (!ps.main && !ps.src) return;
   try {
     var st = photoDB.transaction('photos', 'readwrite').objectStore('photos');
-    if (r.photo || sp.length) st.put({ photo: r.photo || '', sourcePhotos: sp }, r.id);
-    else st.delete(r.id);
+    var g = st.get(r.id);
+    g.onsuccess = function() {
+      var cur = g.result || {};
+      var rev = r.photoRev || '';
+      if ((cur.rev || '') !== rev) cur = {};
+      var v = { rev: rev };
+      if (ps.main) v.photo = r.photo || ''; else if (cur.photo !== undefined) v.photo = cur.photo;
+      if (ps.src) v.sourcePhotos = srcPhotosOf(r); else if (cur.sourcePhotos !== undefined) v.sourcePhotos = cur.sourcePhotos;
+      try { st.put(v, r.id); } catch(e) {}
+    };
   } catch(e) {}
 }
 function uncacheOne(id) {
@@ -665,18 +684,101 @@ function loadCachedPhotos(cb) {
     req.onsuccess = function(e) {
       var cur = e.target.result;
       if (!cur) { cb(); return; }
-      for (var i = 0; i < recipes.length; i++) {
-        if (recipes[i].id === cur.key) {
-          if (!recipes[i].photo && cur.value.photo) recipes[i].photo = cur.value.photo;
-          if (!srcPhotosOf(recipes[i]).length && cur.value.sourcePhotos && cur.value.sourcePhotos.length) recipes[i].sourcePhotos = cur.value.sourcePhotos;
-          else if (!srcPhotosOf(recipes[i]).length && cur.value.sourcePhoto) recipes[i].sourcePhoto = cur.value.sourcePhoto;
-          break;
-        }
+      var r = recipeById(cur.key), v = cur.value || {};
+      // Only use a cached photo if it is the same version the server has
+      if (r && (v.rev || '') === (r.photoRev || '')) {
+        if (v.photo !== undefined && !r.photo) { r.photo = v.photo; markPhotosLoaded(r, 'main'); }
+        var cs = v.sourcePhotos || (v.sourcePhoto ? [v.sourcePhoto] : null);
+        if (cs && !srcPhotosOf(r).length) { r.sourcePhotos = cs; markPhotosLoaded(r, 'src'); }
+        else if (cs && (photoState[r.id] || {}).src !== true) markPhotosLoaded(r, 'src');
       }
       cur.continue();
     };
     req.onerror = function() { cb(); };
   } catch(e) { cb(); }
+}
+
+// ---- Lazy photo loading ----
+function needsPhotos(r, parts) {
+  var ps = photoState[r.id] || {};
+  var m = parts !== 'src' && !!r.hasPhoto && !ps.main;
+  var sr = parts !== 'main' && (r.srcCount || 0) > 0 && !ps.src;
+  return { main: m, src: sr, any: m || sr };
+}
+var photoFetching = {};
+function fetchPhotoPart(r, part, cb) {
+  var key = r.id + ':' + part;
+  if (photoFetching[key]) { photoFetching[key].push(cb); return; }
+  photoFetching[key] = [cb];
+  function done(ok) { var q = photoFetching[key]; delete photoFetching[key]; q.forEach(function(f) { f(ok); }); }
+  fetch('/api/recipes?photo=' + encodeURIComponent(r.id) + '&part=' + part + '&v=' + encodeURIComponent(r.photoRev || ''))
+    .then(function(res) { if (!res.ok) throw new Error('bad'); return res.json(); })
+    .then(function(d) {
+      var cur = recipeById(r.id);
+      if (!cur) { done(false); return; }
+      if (part === 'main') cur.photo = d.photo || '';
+      else { cur.sourcePhotos = d.sourcePhotos || []; delete cur.sourcePhoto; }
+      markPhotosLoaded(cur, part);
+      try { cacheOne(cur); } catch(e) {}
+      done(true);
+    })
+    .catch(function() { done(false); });
+}
+function ensurePhotos(r, parts, cb) {
+  var need = needsPhotos(r, parts);
+  if (!need.any) { if (cb) cb(true); return; }
+  var pending = (need.main ? 1 : 0) + (need.src ? 1 : 0), allOk = true;
+  function fin(ok) { if (!ok) allOk = false; pending--; if (pending === 0 && cb) cb(allOk); }
+  if (need.main) fetchPhotoPart(r, 'main', fin);
+  if (need.src) fetchPhotoPart(r, 'src', fin);
+}
+var listPhotoObserver = null;
+function loadCardPhoto(card) {
+  var id = card.dataset.id, r = recipeById(id);
+  if (!r) return;
+  ensurePhotos(r, 'main', function() {
+    var cur = recipeById(id);
+    if (cur && cur.photo) { var img = card.querySelector('img.recipe-card-img'); if (img) img.src = cur.photo; }
+    card.removeAttribute('data-needphoto');
+  });
+}
+function queueListPhotos() {
+  if (photoMigrating) return;
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.recipe-card[data-needphoto="1"]'));
+  if (!cards.length) return;
+  if (listPhotoObserver) { try { listPhotoObserver.disconnect(); } catch(e) {} listPhotoObserver = null; }
+  if (!('IntersectionObserver' in window)) { cards.slice(0, 24).forEach(loadCardPhoto); return; }
+  listPhotoObserver = new IntersectionObserver(function(entries) {
+    entries.forEach(function(en) {
+      if (en.isIntersecting) { listPhotoObserver.unobserve(en.target); loadCardPhoto(en.target); }
+    });
+  }, { rootMargin: '400px' });
+  cards.forEach(function(c) { listPhotoObserver.observe(c); });
+}
+
+// One-time move of photos out of the main recipe file on the server (runs in small steps)
+var photoMigrating = false;
+function runPhotoMigration() {
+  if (photoMigrating) return;
+  photoMigrating = true;
+  var banner = document.createElement('div');
+  banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:14px;z-index:200;background:#1a1a1a;color:#fff;font-size:12px;padding:10px 14px;border-radius:10px;text-align:center;opacity:0.92';
+  banner.textContent = 'Tidying up photo storage (one-time)… you can keep using the app';
+  document.body.appendChild(banner);
+  function finish() {
+    photoMigrating = false;
+    try { document.body.removeChild(banner); } catch(e) {}
+    try { queueListPhotos(); } catch(e) {}
+  }
+  function step(failures) {
+    fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ migrate: true }) })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        if (d && d.ok && d.remaining > 0 && d.migrated > 0) step(0); else finish();
+      })
+      .catch(function() { if (failures < 2) setTimeout(function() { step(failures + 1); }, 1500); else finish(); });
+  }
+  step(0);
 }
 
 function syncCategoriesToCloud() {
@@ -1843,6 +1945,14 @@ function openEditScreen() {
   var r = null;
   for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) { r = recipes[i]; break; } }
   if (!r) return;
+  // Photos are loaded on demand: make sure they are here before the form is built (otherwise saving could miss them)
+  if (needsPhotos(r, 'both').any) {
+    ensurePhotos(r, 'both', function(ok) {
+      if (!ok) { alert("Couldn't load this recipe's photos. Check your connection and try again."); return; }
+      openEditScreen();
+    });
+    return;
+  }
 
   // If this form is already on screen for this recipe, keep whatever has been typed so far
   var eb = document.getElementById('editBody'), es = document.getElementById('editScreen');
@@ -2434,11 +2544,13 @@ function renderList() {
     var div = document.createElement('div');
     div.className = 'recipe-card';
     div.dataset.id = r.id;
+    if (!r.photo && needsPhotos(r, 'main').main) div.setAttribute('data-needphoto', '1');
     div.innerHTML = imgHtml + '<div class="recipe-card-body"><div class="recipe-card-title">' + r.title + '</div></div>';
     div.addEventListener('click', function() { openRecipe(this.dataset.id); });
     grid.appendChild(div);
   }
   list.appendChild(grid);
+  try { queueListPhotos(); } catch(e) {}
 }
 
 function openRecipe(id) {
@@ -2449,6 +2561,9 @@ function openRecipe(id) {
   r.lastOpened = new Date().toISOString();
   persist();
   saveToCloud(r);
+  if (needsPhotos(r, 'both').any) {
+    ensurePhotos(r, 'both', function() { refreshDetailPhotos(id); });
+  }
   document.getElementById('detailLabel').textContent = r.category || 'Recipe';
   document.getElementById('detailHeaderTitle').textContent = r.title;
   // Hero image
@@ -2520,6 +2635,27 @@ function openRecipe(id) {
     chip.addEventListener('click', function() { activeTag = this.dataset.tag; activeCategory = 'All'; activeRegion = null; homeView = 'all'; showScreen('homeScreen'); });
   });
   showScreen('detailScreen');
+}
+
+// Called when a recipe's photos finish loading after its detail page is already showing
+function refreshDetailPhotos(id) {
+  if (currentRecipeId !== id) return;
+  var ds = document.getElementById('detailScreen');
+  if (!ds || ds.classList.contains('hidden')) return;
+  var r = recipeById(id);
+  if (!r) return;
+  var heroBg = document.getElementById('detailHeroBg'), heroDiv = document.getElementById('detailHero');
+  if (r.photo) { heroBg.src = r.photo; heroBg.style.display = 'block'; heroDiv.style.background = '#1a1a1a'; }
+  var sp = srcPhotosOf(r), body = document.getElementById('detailBody');
+  if (sp.length && body && !body.querySelector('.sourcePhotoThumb')) {
+    var wrap = document.createElement('div');
+    wrap.innerHTML = '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Original Recipe</div><div class="detail-section-line"></div></div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">' + sp.map(function(p, i) { return '<img src="' + p + '" class="sourcePhotoThumb" data-i="' + i + '" style="width:' + (sp.length > 1 ? '120px;height:120px;object-fit:cover' : '100%;height:auto') + ';border-radius:10px;display:block;cursor:pointer;flex-shrink:0">'; }).join('') + '</div></div>';
+    body.appendChild(wrap.firstChild);
+    currentSrcPhotos = sp;
+    body.querySelectorAll('.sourcePhotoThumb').forEach(function(thumb) {
+      thumb.addEventListener('click', function() { openSrcPhotoModal(parseInt(this.dataset.i) || 0); });
+    });
+  }
 }
 
 function deleteCurrentRecipe() {
@@ -2700,7 +2836,29 @@ function saveToCloud(recipe) {
     delete cloudSaveTimers[id];
     var prior = cloudSaveChain[id] || Promise.resolve();
     cloudSaveChain[id] = prior.then(function() {
-      return fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(recipe) }).catch(function() {});
+      var cur = recipeById(id) || recipe;
+      // Photos are big: only send them when they have actually changed since the server last had them.
+      var ps = photoState[id] || {};
+      var body = {};
+      for (var k in cur) { if (k !== 'photo' && k !== 'sourcePhoto' && k !== 'sourcePhotos' && k !== 'hasPhoto' && k !== 'srcCount' && k !== 'photoRev') body[k] = cur[k]; }
+      var sentMain = false, sentSrc = false, mainSig = strSig(cur.photo), srcSig = srcSigOf(cur);
+      if (mainSig !== (ps.mainSig || '')) { body.photo = cur.photo || ''; sentMain = true; }
+      if (srcSig !== (ps.srcSig || '')) { body.sourcePhotos = srcPhotosOf(cur); sentSrc = true; }
+      return fetch('/api/recipes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function(res) { return res.ok ? res.json() : null; })
+        .then(function(d) {
+          if (!d || !d.ok) return;
+          var c2 = recipeById(id) || cur;
+          var st2 = photoState[id] || (photoState[id] = {});
+          if (sentMain) st2.mainSig = mainSig;
+          if (sentSrc) st2.srcSig = srcSig;
+          if (d.photoRev !== undefined) c2.photoRev = d.photoRev;
+          if (d.hasPhoto !== undefined) c2.hasPhoto = d.hasPhoto;
+          if (d.srcCount !== undefined) c2.srcCount = d.srcCount;
+          if (sentMain || sentSrc) { try { cacheOne(c2); } catch(e) {} }
+          try { saveLocal(); } catch(e) {}
+        })
+        .catch(function() {});
     });
   }, 500);
 }
@@ -2719,7 +2877,22 @@ function syncFromCloud() {
     fetch('/api/regions').then(function(r) { return r.json(); }).catch(function() { return null; })
   ]).then(function(results) {
     var recipesData = results[0], catData = results[1], regData = results[2];
-    if (recipesData && recipesData.recipes && recipesData.recipes.length) recipes = recipesData.recipes;
+    if (recipesData && recipesData.recipes && recipesData.recipes.length) {
+      // Keep photos already in memory when they are still the same version the server has
+      var oldById = {};
+      recipes.forEach(function(o) { oldById[o.id] = o; });
+      recipes = recipesData.recipes.map(function(n) {
+        var o = oldById[n.id], ps = photoState[n.id];
+        if (o && ps && (ps.main || ps.src) && (o.photoRev || '') === (n.photoRev || '')) {
+          if (ps.main && o.photo !== undefined) n.photo = o.photo;
+          if (ps.src && o.sourcePhotos) n.sourcePhotos = o.sourcePhotos;
+        } else if (ps) {
+          photoState[n.id] = {};
+        }
+        return n;
+      });
+      if (recipesData.needsMigration) runPhotoMigration();
+    }
     if (catData && catData.categories && catData.categories.length) {
       categories = catData.categories;
       localStorage.setItem('categories', JSON.stringify(categories));
@@ -2733,6 +2906,7 @@ function syncFromCloud() {
     try { fixStaleCategoryAndRegionNames(); } catch(e) {}
     try { renderList(); } catch(e) {}
     try { saveLocal(); cachePhotos(recipes); } catch(e) {}
+    try { queueListPhotos(); } catch(e) {}
   });
 }
 
