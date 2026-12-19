@@ -912,11 +912,11 @@ function openManualEntry() {
     '<label class="photo-upload-btn" id="manSourcePhotoLabel" style="display:inline-block;cursor:pointer">📎 Attach photo<input type="file" accept="image/*" multiple id="manSourcePhotoInput" style="display:none"></label>' +
     '<div class="edit-field-label">Categories</div>' +
     '<div class="cat-chips-wrap" style="margin-bottom:8px" id="manCatChips">' +
-    categories.map(function(c) { return '<button class="det-cat-chip" data-cat="' + c + '">' + c + '</button>'; }).join('') +
+    categories.slice().sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); }).map(function(c) { return '<button class="det-cat-chip" data-cat="' + c + '">' + c + '</button>'; }).join('') +
     '</div>' +
     '<div class="edit-field-label">Region</div>' +
     '<div class="cat-chips-wrap" style="margin-bottom:8px" id="manRegionChips">' +
-    regions.map(function(reg) { return '<button class="det-region-chip" data-region="' + reg + '">' + reg + '</button>'; }).join('') +
+    regions.slice().sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); }).map(function(reg) { return '<button class="det-region-chip" data-region="' + reg + '">' + reg + '</button>'; }).join('') +
     '</div>' +
     '<div class="edit-field-label">Ingredients</div>' +
     '<div id="manIngList"><div class="edit-list-item"><textarea class="edit-list-ta" rows="1" placeholder="e.g. 2 cups flour"></textarea><button class="rm-btn" style="visibility:hidden">×</button></div></div>' +
@@ -1978,14 +1978,14 @@ function openEditScreen() {
   else if (eb && es && !es.classList.contains('hidden') && eb.dataset.rid === String(r.id)) captureEditForm(r);
 
   var rCats = Array.isArray(r.categories) ? r.categories : (r.category ? [r.category] : []);
-  var catChips = categories.map(function(c) {
+  var catChips = categories.slice().sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); }).map(function(c) {
     return '<button class="det-cat-chip' + (rCats.indexOf(c) !== -1 ? ' selected' : '') + '" data-cat="' + c + '">' + c + '</button>';
   }).join('');
   var catSection = '<div class="edit-field-label">Categories</div><div class="cat-chips-wrap" style="margin-bottom:8px">' + catChips + '</div>' +
     '<button class="add-item-btn" id="editAddCatBtn" style="margin-bottom:4px">+ New category</button>';
 
   var rRegions = Array.isArray(r.regions) ? r.regions : [];
-  var regionChips = regions.map(function(reg) {
+  var regionChips = regions.slice().sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); }).map(function(reg) {
     return '<button class="det-region-chip' + (rRegions.indexOf(reg) !== -1 ? ' selected' : '') + '" data-region="' + reg + '">' + reg + '</button>';
   }).join('');
   var regionSection = '<div class="edit-field-label">Region</div><div class="cat-chips-wrap" style="margin-bottom:8px">' + regionChips + '</div>' +
@@ -2824,12 +2824,12 @@ function showExtracted(r, containerId) {
   var sec = document.getElementById(containerId || 'extractedSection');
   sec.style.display = 'block';
   var rCats = Array.isArray(r.categories) ? r.categories : (r.category ? [r.category] : []);
-  var catChips = categories.map(function(c) {
+  var catChips = categories.slice().sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); }).map(function(c) {
     return '<button class="ext-cat-chip' + (rCats.indexOf(c) !== -1 ? ' selected' : '') + '" data-cat="' + c + '">' + c + '</button>';
   }).join('');
   var catHtml = categories.length ? '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Categories</div><div class="cat-chips-wrap">' + catChips + '</div></div>' : '';
   var rRegions = Array.isArray(r.regions) ? r.regions : [];
-  var regionChips = regions.map(function(reg) {
+  var regionChips = regions.slice().sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); }).map(function(reg) {
     return '<button class="ext-region-chip' + (rRegions.indexOf(reg) !== -1 ? ' selected' : '') + '" data-region="' + reg + '">' + reg + '</button>';
   }).join('');
   var regionHtml = regions.length ? '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Region</div><div class="cat-chips-wrap">' + regionChips + '</div></div>' : '';
