@@ -91,7 +91,7 @@ async function putRecipesConditional(recipes, etag) {
 // what makes two near-simultaneous saves of DIFFERENT recipes both survive
 // instead of one silently overwriting the other.
 async function applyRecipeChange(mutate) {
-  const maxAttempts = 8;
+  const maxAttempts = 12;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const { recipes, etag } = await getRecipesWithEtag();
     const newRecipes = mutate(recipes);
@@ -99,7 +99,7 @@ async function applyRecipeChange(mutate) {
     if (result.status === 200) return;
     if (result.status === 412 || result.status === 409) {
       // Someone else wrote first — back off briefly and retry against fresh data.
-      await new Promise(r => setTimeout(r, 60 + Math.floor(Math.random() * 140)));
+      await new Promise(r => setTimeout(r, 60 + Math.floor(Math.random() * 140 * (attempt + 1))));
       continue;
     }
     throw new Error('R2 PUT failed: ' + result.status + ' ' + result.body.slice(0, 200));
@@ -128,6 +128,25 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ recipes });
     }
     if (req.method === 'POST') {
+      if (req.body && Array.isArray(req.body.batch)) {
+        // Many recipes in one read-modify-write (photos omitted by the client are preserved)
+        const batch = req.body.batch.filter(b => b && b.id);
+        await applyRecipeChange(function(recipes) {
+          const out = recipes.slice();
+          batch.forEach(function(recipe) {
+            const idx = out.findIndex(r => r.id === recipe.id);
+            if (idx !== -1) {
+              const existing = out[idx];
+              if (!('photo' in recipe) && existing.photo) recipe.photo = existing.photo;
+              if (!('sourcePhoto' in recipe) && existing.sourcePhoto) recipe.sourcePhoto = existing.sourcePhoto;
+              if (!('sourcePhotos' in recipe) && existing.sourcePhotos) recipe.sourcePhotos = existing.sourcePhotos;
+              out[idx] = recipe;
+            } else out.unshift(recipe);
+          });
+          return out;
+        });
+        return res.status(200).json({ ok: true });
+      }
       const recipe = req.body;
       if (!recipe || !recipe.id) return res.status(400).json({ error: 'No recipe id' });
       await applyRecipeChange(function(recipes) {
