@@ -339,12 +339,16 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <div id="detailHeroMeta" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>
     </div>
   </div>
-  <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-bottom:1px solid rgba(0,0,0,0.06);flex-shrink:0">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid rgba(0,0,0,0.06);flex-shrink:0">
+    <div style="display:flex;gap:8px">
     <button class="edit-btn" id="triedBtn" title="Tried / not tried" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:rgba(0,0,0,0.3);font-weight:700">✓</button>
     <button class="edit-btn" id="favBtn" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">☆</button>
+    </div>
+    <div style="display:flex;gap:8px">
     <button class="edit-btn" id="editBtn" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">✏️</button>
     <button class="back-btn" id="cookBtn" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">👨‍🍳</button>
     <button class="delete-btn" id="deleteBtn" style="background:rgba(220,80,60,0.08);border:1px solid rgba(220,80,60,0.2)">🗑</button>
+    </div>
   </div>
   <div class="detail-body" id="detailBody"></div>
 </div>
