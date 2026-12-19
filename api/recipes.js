@@ -107,6 +107,140 @@ async function applyRecipeChange(mutate) {
   throw new Error('R2 PUT failed after retrying due to repeated write conflicts');
 }
 
+// ---------------------------------------------------------------------------
+// Photos live in their own R2 objects so the recipe list stays small.
+//   photo-main-<id>.json -> { photo: "data:image/jpeg;base64,..." }
+//   photo-src-<id>.json  -> { sourcePhotos: ["data:...", ...] }
+// recipes.json entries carry only small flags: hasPhoto, srcCount, photoRev.
+// (Entries not yet migrated may still hold embedded photo fields.)
+// ---------------------------------------------------------------------------
+const SAFE_ID = /^[A-Za-z0-9_.-]{1,80}$/;
+const mainKey = id => 'photo-main-' + id + '.json';
+const srcKey = id => 'photo-src-' + id + '.json';
+const PHOTO_FIELDS = ['photo', 'sourcePhoto', 'sourcePhotos'];
+const FLAG_FIELDS = ['hasPhoto', 'srcCount', 'photoRev'];
+
+function embeddedSrc(r) {
+  if (r && Array.isArray(r.sourcePhotos)) return r.sourcePhotos.filter(Boolean);
+  if (r && r.sourcePhoto) return [r.sourcePhoto];
+  return [];
+}
+function hasEmbedded(r) {
+  return !!(r && (r.photo || embeddedSrc(r).length));
+}
+function omit(r, keys) {
+  const c = {};
+  for (const k in r) if (keys.indexOf(k) === -1) c[k] = r[k];
+  return c;
+}
+
+// Split an incoming recipe into its clean fields and any photo parts it carries.
+function prepare(recipe) {
+  const prepared = { clean: omit(recipe, PHOTO_FIELDS.concat(FLAG_FIELDS)), photo: undefined, src: undefined };
+  if ('photo' in recipe) prepared.photo = recipe.photo || '';
+  if ('sourcePhotos' in recipe || 'sourcePhoto' in recipe) prepared.src = embeddedSrc(recipe);
+  return prepared;
+}
+
+async function putObject(key, obj, createOnly) {
+  const body = JSON.stringify(obj);
+  const res = await r2Request('PUT', key, body, createOnly ? { 'if-none-match': '*' } : undefined);
+  if (res.status === 200) return true;
+  if (createOnly && (res.status === 412 || res.status === 409)) return false;
+  throw new Error('R2 PUT failed: ' + res.status + ' ' + res.body.slice(0, 200));
+}
+async function getObject(key) {
+  const res = await r2Request('GET', key, '');
+  if (res.status === 404 || res.status === 403) return null;
+  if (res.status !== 200) throw new Error('R2 GET failed: ' + res.status);
+  try { return JSON.parse(res.body); } catch (e) { return null; }
+}
+
+// Build the stored entry from an incoming recipe and the existing stored entry.
+function mergeEntry(existing, prepared, rev) {
+  const e = Object.assign({}, prepared.clean);
+  const ex = existing || {};
+  if (prepared.photo !== undefined) e.hasPhoto = !!prepared.photo;
+  else {
+    e.hasPhoto = !!(ex.hasPhoto || ex.photo);
+    if (ex.photo) e.photo = ex.photo; // not migrated yet: keep embedded until migration moves it
+  }
+  if (prepared.src !== undefined) e.srcCount = prepared.src.length;
+  else {
+    const emb = embeddedSrc(ex);
+    e.srcCount = emb.length ? emb.length : (ex.srcCount || 0);
+    if (ex.sourcePhotos) e.sourcePhotos = ex.sourcePhotos;
+    if (ex.sourcePhoto) e.sourcePhoto = ex.sourcePhoto;
+  }
+  if (rev) e.photoRev = rev;
+  else if (ex.photoRev) e.photoRev = ex.photoRev;
+  return e;
+}
+
+// What the list endpoint sends: no photo data, just flags.
+function listEntry(r) {
+  const e = omit(r, PHOTO_FIELDS);
+  if (e.hasPhoto === undefined) e.hasPhoto = !!r.photo;
+  if (e.srcCount === undefined) e.srcCount = embeddedSrc(r).length;
+  return e;
+}
+
+async function writePhotoParts(id, prepared) {
+  let rev;
+  if (prepared.photo !== undefined || prepared.src !== undefined) {
+    if (!SAFE_ID.test(String(id))) throw Object.assign(new Error('Bad recipe id'), { code: 400 });
+    rev = String(Date.now());
+    if (prepared.photo !== undefined) await putObject(mainKey(id), { photo: prepared.photo });
+    if (prepared.src !== undefined) await putObject(srcKey(id), { sourcePhotos: prepared.src });
+  }
+  return rev;
+}
+
+async function savePhotoPart(res, id, part, cacheable) {
+  if (!SAFE_ID.test(String(id))) return res.status(400).json({ error: 'Bad id' });
+  const isMain = part !== 'src';
+  let obj = await getObject(isMain ? mainKey(id) : srcKey(id));
+  let found = !!obj;
+  if (!obj) {
+    // Fallback for recipes whose photos haven't been migrated yet
+    const { recipes } = await getRecipesWithEtag();
+    const r = recipes.find(x => x.id === id);
+    obj = isMain ? { photo: (r && r.photo) || '' } : { sourcePhotos: r ? embeddedSrc(r) : [] };
+  }
+  if (found && cacheable) res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  else res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json(obj);
+}
+
+async function migrateBatch() {
+  const start = Date.now();
+  const { recipes: stored } = await getRecipesWithEtag();
+  const todo = stored.filter(hasEmbedded);
+  const done = [];
+  for (const r of todo) {
+    if (done.length >= 1 && Date.now() - start > 6000) break;
+    if (!SAFE_ID.test(String(r.id))) { done.push(r.id); continue; }
+    if (r.photo) await putObject(mainKey(r.id), { photo: r.photo }, true);
+    const src = embeddedSrc(r);
+    if (src.length) await putObject(srcKey(r.id), { sourcePhotos: src }, true);
+    done.push(r.id);
+  }
+  if (done.length) {
+    const doneSet = new Set(done);
+    await applyRecipeChange(function(recipes) {
+      return recipes.map(function(r) {
+        if (!doneSet.has(r.id) || !hasEmbedded(r)) return r;
+        if (!SAFE_ID.test(String(r.id))) return r; // can't store its photos separately; leave as is
+        const e = omit(r, PHOTO_FIELDS);
+        e.hasPhoto = !!(r.hasPhoto || r.photo);
+        e.srcCount = embeddedSrc(r).length || r.srcCount || 0;
+        return e;
+      });
+    });
+  }
+  return { migrated: done.length, remaining: todo.length - done.length };
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -115,9 +249,10 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
+      const q = req.query || {};
+      if (q.photo) return await savePhotoPart(res, String(q.photo), String(q.part || 'main'), true);
       const { recipes, etag } = await getRecipesWithEtag();
-      // Photos make this payload large. If the browser already has this exact version,
-      // reply 304 with no body so opening the app doesn't re-download everything.
+      // If the browser already has this exact version, reply 304 with no body.
       if (etag) {
         const norm = s => String(s || '').replace(/^W\//, '');
         res.setHeader('ETag', etag);
@@ -125,23 +260,26 @@ module.exports = async function handler(req, res) {
         const inm = req.headers && req.headers['if-none-match'];
         if (inm && norm(inm) === norm(etag)) return res.status(304).end();
       }
-      return res.status(200).json({ recipes });
+      return res.status(200).json({
+        recipes: recipes.map(listEntry),
+        needsMigration: recipes.some(hasEmbedded)
+      });
     }
     if (req.method === 'POST') {
+      if (req.body && req.body.migrate) {
+        const out = await migrateBatch();
+        return res.status(200).json(Object.assign({ ok: true }, out));
+      }
       if (req.body && Array.isArray(req.body.batch)) {
-        // Many recipes in one read-modify-write (photos omitted by the client are preserved)
-        const batch = req.body.batch.filter(b => b && b.id);
+        const items = req.body.batch.filter(b => b && b.id).map(prepare);
+        const revs = [];
+        for (const p of items) revs.push(await writePhotoParts(p.clean.id, p));
         await applyRecipeChange(function(recipes) {
           const out = recipes.slice();
-          batch.forEach(function(recipe) {
-            const idx = out.findIndex(r => r.id === recipe.id);
-            if (idx !== -1) {
-              const existing = out[idx];
-              if (!('photo' in recipe) && existing.photo) recipe.photo = existing.photo;
-              if (!('sourcePhoto' in recipe) && existing.sourcePhoto) recipe.sourcePhoto = existing.sourcePhoto;
-              if (!('sourcePhotos' in recipe) && existing.sourcePhotos) recipe.sourcePhotos = existing.sourcePhotos;
-              out[idx] = recipe;
-            } else out.unshift(recipe);
+          items.forEach(function(p, n) {
+            const idx = out.findIndex(r => r.id === p.clean.id);
+            const entry = mergeEntry(idx !== -1 ? out[idx] : null, p, revs[n]);
+            if (idx !== -1) out[idx] = entry; else out.unshift(entry);
           });
           return out;
         });
@@ -149,21 +287,20 @@ module.exports = async function handler(req, res) {
       }
       const recipe = req.body;
       if (!recipe || !recipe.id) return res.status(400).json({ error: 'No recipe id' });
+      const prepared = prepare(recipe);
+      const rev = await writePhotoParts(recipe.id, prepared);
+      let saved = null;
       await applyRecipeChange(function(recipes) {
         const idx = recipes.findIndex(r => r.id === recipe.id);
+        saved = mergeEntry(idx !== -1 ? recipes[idx] : null, prepared, rev);
         if (idx !== -1) {
-          // The phone's local copy has no photos, so never let a save without photo fields wipe the stored ones
-          const existing = recipes[idx];
-          if (!('photo' in recipe) && existing.photo) recipe.photo = existing.photo;
-          if (!('sourcePhoto' in recipe) && existing.sourcePhoto) recipe.sourcePhoto = existing.sourcePhoto;
-          if (!('sourcePhotos' in recipe) && existing.sourcePhotos) recipe.sourcePhotos = existing.sourcePhotos;
           const updated = recipes.slice();
-          updated[idx] = recipe;
+          updated[idx] = saved;
           return updated;
         }
-        return [recipe, ...recipes];
+        return [saved, ...recipes];
       });
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, hasPhoto: !!saved.hasPhoto, srcCount: saved.srcCount || 0, photoRev: saved.photoRev || '' });
     }
     if (req.method === 'DELETE') {
       const id = req.body && req.body.id;
@@ -171,11 +308,14 @@ module.exports = async function handler(req, res) {
       await applyRecipeChange(function(recipes) {
         return recipes.filter(r => r.id !== id);
       });
+      if (SAFE_ID.test(String(id))) {
+        try { await r2Request('DELETE', mainKey(id), ''); await r2Request('DELETE', srcKey(id), ''); } catch (e) {}
+      }
       return res.status(200).json({ ok: true });
     }
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (e) {
     console.error('recipes error:', e.message);
-    return res.status(500).json({ error: e.message });
+    return res.status(e.code === 400 ? 400 : 500).json({ error: e.message });
   }
 };
