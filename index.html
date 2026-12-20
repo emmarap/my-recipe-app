@@ -146,6 +146,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .edit-notes-ta::placeholder { color: rgba(0,0,0,0.15); }
 .save-all-btn { width: 100%; background: #4a7c59; color: #f8f8f6; border: none; border-radius: 13px; padding: 17px; font-family: 'Lora', serif; font-size: 14px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; margin-top: 24px; }
 .rating-badge { display: inline-block; font-size: 12px; font-weight: 600; color: #4a7c59; background: rgba(74,124,89,0.1); border-radius: 14px; padding: 5px 12px; margin-bottom: 16px; font-family: 'Lora', serif; }
+.rating-badge.rb-ok { color: #6b6b6b; background: rgba(0,0,0,0.07); }
 .rating-badge.rb-notgood { color: #a86a3a; background: rgba(168,106,58,0.12); }
 .photo-upload-btn { display: inline-block; background: rgba(74,124,89,0.12); border: 1px solid rgba(74,124,89,0.25); color: #4a7c59; border-radius: 8px; padding: 8px 16px; font-family: 'Lora', serif; font-size: 12px; cursor: pointer; margin-bottom: 8px; }
 .tag-chip { display: inline-block; background: rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.1); color: rgba(0,0,0,0.45); border-radius: 20px; padding: 4px 10px; font-size: 11px; cursor: pointer; margin: 3px 3px 3px 0; font-family: 'Lora', serif; }
@@ -1935,7 +1936,7 @@ document.getElementById('photoFileInput').addEventListener('change', function() 
   this.value = '';
 });
 
-var RATINGS = [{ v: 'not good', label: '👎 Not good' }, { v: 'good', label: '👍 Good' }, { v: 'great', label: '🔥 Great' }];
+var RATINGS = [{ v: 'not good', label: '👎 Not good' }, { v: 'ok', label: '😐 Ok' }, { v: 'good', label: '👍 Good' }, { v: 'great', label: '🔥 Great' }];
 function ratingLabel(v) { for (var i = 0; i < RATINGS.length; i++) { if (RATINGS[i].v === v) return RATINGS[i].label; } return ''; }
 function selectedRatingIn(root) {
   var el = root && root.querySelector('.rating-chip.selected');
@@ -2638,7 +2639,7 @@ function openRecipe(id) {
   var rTags = r.tags && r.tags.length ? r.tags : [];
   var tagsHtml = rTags.length ? '<div style="margin-bottom:20px">' + rTags.map(function(t) { return '<span class="tag-chip" data-tag="' + t + '">' + t + '</span>'; }).join('') + '</div>' : '';
   var notesSection = '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Notes</div><div class="detail-section-line"></div></div><textarea class="notes-ta" id="notesField" placeholder="Add notes, tips, variations…">' + notesVal.replace(/</g,'&lt;') + '</textarea><button class="notes-save-btn" id="saveNotesBtn">Save notes</button></div>';
-  var ratingHtml = r.rating && ratingLabel(r.rating) ? '<div><span class="rating-badge' + (r.rating === 'not good' ? ' rb-notgood' : '') + '">' + ratingLabel(r.rating) + '</span></div>' : '';
+  var ratingHtml = r.rating && ratingLabel(r.rating) ? '<div><span class="rating-badge' + (r.rating === 'not good' ? ' rb-notgood' : (r.rating === 'ok' ? ' rb-ok' : '')) + '">' + ratingLabel(r.rating) + '</span></div>' : '';
   document.getElementById('detailBody').innerHTML = ratingHtml  +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Ingredients</div><div class="detail-section-line"></div></div>' + ingHtml + '</div>' +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Method</div><div class="detail-section-line"></div></div>' + methHtml + '</div>' +
