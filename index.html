@@ -2840,7 +2840,15 @@ function scanRecipe() {
   function showErr(msg) { status.style.display = 'none'; errEl.style.display = 'block'; errEl.textContent = '⚠️ ' + msg; btn.disabled = false; btn.textContent = '✦ Extract Recipe'; }
 }
 
+var extractedContainerId = 'extractedSection';
+function escAttr(t) { return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+function knownTagList() {
+  var set = {};
+  recipes.forEach(function(rec) { (rec.tags || []).forEach(function(t) { set[t] = true; }); });
+  return Object.keys(set).sort(function(a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); });
+}
 function showExtracted(r, containerId) {
+  extractedContainerId = containerId || 'extractedSection';
   var sec = document.getElementById(containerId || 'extractedSection');
   sec.style.display = 'block';
   var rCats = Array.isArray(r.categories) ? r.categories : (r.category ? [r.category] : []);
@@ -2853,15 +2861,43 @@ function showExtracted(r, containerId) {
     return '<button class="ext-region-chip' + (rRegions.indexOf(reg) !== -1 ? ' selected' : '') + '" data-region="' + reg + '">' + reg + '</button>';
   }).join('');
   var regionHtml = regions.length ? '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Region</div><div class="cat-chips-wrap">' + regionChips + '</div></div>' : '';
+  var rTags = Array.isArray(r.tags) ? r.tags : [];
+  var allTags = knownTagList();
+  rTags.forEach(function(t) { if (allTags.indexOf(t) === -1) allTags.push(t); });
+  var tagChips = allTags.map(function(t) {
+    return '<button type="button" class="tag-chip-toggle ext-tag-chip' + (rTags.indexOf(t) !== -1 ? ' selected' : '') + '" data-tag="' + escAttr(t) + '">' + escAttr(t) + '</button>';
+  }).join('');
+  var tagHtml = '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Tags</div><div class="cat-chips-wrap ext-tag-wrap" style="margin-bottom:8px">' + tagChips + '</div><input class="edit-tag-input ext-tag-input" placeholder="Add a new tag e.g. #favourites — press Enter"></div>';
   var ingHtml = r.ingredients.map(function(ing) { if (isHead(ing)) return '<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:12px 0 2px">' + headText(ing) + '</div>'; return '<div class="ext-item" style="color:#1a1a1a">· ' + ing + '</div>'; }).join('');
   var methHtml = r.method.map(function(s, i) { return '<div class="ext-item" style="color:#1a1a1a">' + (i + 1) + '. ' + s + '</div>'; }).join('');
-  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div>' + catHtml + regionHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
+  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div>' + catHtml + regionHtml + tagHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
   document.querySelectorAll('.ext-cat-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
   document.querySelectorAll('.ext-region-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
+  function wireTagChip(chip) { chip.addEventListener('click', function() { this.classList.toggle('selected'); }); }
+  sec.querySelectorAll('.ext-tag-chip').forEach(wireTagChip);
+  var extTagInput = sec.querySelector('.ext-tag-input');
+  if (extTagInput) {
+    extTagInput.addEventListener('keydown', function(e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var val = this.value.trim();
+      if (!val) return;
+      if (val.charAt(0) !== '#') val = '#' + val;
+      var wrap = sec.querySelector('.ext-tag-wrap'), existing = null;
+      wrap.querySelectorAll('.ext-tag-chip').forEach(function(c) { if (c.dataset.tag === val) existing = c; });
+      if (existing) existing.classList.add('selected');
+      else {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'tag-chip-toggle ext-tag-chip selected'; b.dataset.tag = val; b.textContent = val;
+        wireTagChip(b); wrap.appendChild(b);
+      }
+      this.value = '';
+    });
+  }
   var saveBtn = document.getElementById('saveBtn');
   if (saveBtn) {
     var newSaveBtn = saveBtn.cloneNode(true);
@@ -2876,7 +2912,10 @@ function saveRecipe() {
   document.querySelectorAll('.ext-cat-chip.selected').forEach(function(chip) { selectedCats.push(chip.dataset.cat); });
   var selectedRegions = [];
   document.querySelectorAll('.ext-region-chip.selected').forEach(function(chip) { selectedRegions.push(chip.dataset.region); });
-  var recipe = { title: pendingRecipe.title, categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: [], author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
+  var selectedTags = [];
+  var tagSec = document.getElementById(extractedContainerId);
+  if (tagSec) tagSec.querySelectorAll('.ext-tag-chip.selected').forEach(function(chip) { if (selectedTags.indexOf(chip.dataset.tag) === -1) selectedTags.push(chip.dataset.tag); });
+  var recipe = { title: pendingRecipe.title, categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: selectedTags, author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
   pendingRecipe = null;
   recipes.unshift(recipe);
   persist();
