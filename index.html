@@ -158,22 +158,6 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 #shareSheet button.share-opt { display:block; width:100%; text-align:left; background:rgba(74,124,89,0.08); border:1px solid rgba(74,124,89,0.25); border-radius:12px; padding:14px; margin-bottom:10px; font-size:15px; font-family:inherit; color:#1a1a1a; cursor:pointer; }
 #shareSheet button.share-opt small { display:block; font-size:12px; color:rgba(0,0,0,0.45); margin-top:2px; }
 #shareSheet button.share-cancel { width:100%; background:none; border:none; padding:10px; font-size:14px; color:rgba(0,0,0,0.5); cursor:pointer; font-family:inherit; }
-#printArea { display:none; }
-@media print {
-  html, body { height:auto !important; overflow:visible !important; background:#fff !important; }
-  body > *:not(#printArea) { display:none !important; }
-  #printArea { display:block !important; font-family: Georgia, 'Times New Roman', serif; color:#111; padding:0; }
-  #printArea h1 { font-size:28px; margin:0 0 4px; }
-  #printArea .pa-meta { color:#555; font-size:13px; margin-bottom:14px; }
-  #printArea img.pa-photo { width:100%; max-height:300px; object-fit:cover; border-radius:8px; margin-bottom:16px; }
-  #printArea h2 { font-size:13px; letter-spacing:0.15em; text-transform:uppercase; color:#4a7c59; border-bottom:1px solid #ccc; padding-bottom:4px; margin:20px 0 8px; }
-  #printArea h3 { font-size:14px; margin:12px 0 4px; }
-  #printArea ul { padding-left:20px; margin:0; } #printArea li { margin-bottom:4px; font-size:14px; line-height:1.4; }
-  #printArea ol { padding-left:22px; margin:0; } #printArea ol li { margin-bottom:8px; }
-  #printArea .pa-notes { font-size:13px; white-space:pre-wrap; }
-  #printArea .pa-foot { margin-top:24px; font-size:11px; color:#888; }
-  @page { margin: 16mm; }
-}
 .rel-link { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background: rgba(74,124,89,0.08); border:1px solid rgba(74,124,89,0.25); border-radius:12px; padding:11px 14px; margin-bottom:8px; font-size:14px; color:#1a1a1a; cursor:pointer; font-family:inherit; }
 .rel-link .rel-arrow { color:#4a7c59; font-weight:700; }
 .rel-chip { display:inline-flex; align-items:center; gap:6px; background: rgba(74,124,89,0.12); border:1px solid rgba(74,124,89,0.3); border-radius:20px; padding:5px 6px 5px 12px; font-size:12px; margin:0 6px 6px 0; }
@@ -505,10 +489,16 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 <div id="shareSheet"><div class="share-card">
   <div class="share-title">Share this recipe</div>
   <button class="share-opt" id="shareTextBtn">💬 Send as text<small>Messages, WhatsApp, email…</small></button>
-  <button class="share-opt" id="sharePdfBtn">📄 Save as PDF<small>Opens print — choose “Save as PDF”</small></button>
+  <button class="share-opt" id="sharePdfBtn">📄 Save as PDF<small>Preview, then save to Files</small></button>
   <button class="share-cancel" id="shareCancelBtn">Cancel</button>
 </div></div>
-<div id="printArea"></div>
+<div id="pdfPreview" style="display:none;position:fixed;inset:0;z-index:10000;background:#f4f4f2;flex-direction:column">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:#fff;border-bottom:1px solid rgba(0,0,0,0.1)">
+    <button id="pdfCloseBtn" style="border:none;background:none;font-size:15px;color:rgba(0,0,0,0.6);cursor:pointer;font-family:inherit">✕ Close</button>
+    <button id="pdfSaveBtn" style="border:none;background:#4a7c59;color:#fff;border-radius:20px;padding:9px 18px;font-size:14px;cursor:pointer;font-family:inherit">Save / Share</button>
+  </div>
+  <iframe id="pdfFrame" style="flex:1;border:none;width:100%;background:#fff"></iframe>
+</div>
 <script>
 var recipes = [];
 var categories = [];
@@ -2705,30 +2695,6 @@ function recipeAsText(r) {
   if (r.url) L.push('', 'Source: ' + r.url);
   return L.join('\n');
 }
-function recipeAsPrintHtml(r, photo) {
-  var h = '';
-  if (photo) h += '<img class="pa-photo" src="' + escAttr(photo) + '">';
-  h += '<h1>' + escHtml(r.title || 'Recipe') + '</h1>';
-  var meta = [];
-  if (r.author) meta.push('By ' + escHtml(r.author));
-  if (r.servings) meta.push('Serves ' + escHtml(r.servings));
-  if (r.length) meta.push(escHtml(r.length));
-  if (meta.length) h += '<div class="pa-meta">' + meta.join(' · ') + '</div>';
-  h += '<h2>Ingredients</h2>';
-  var open = false;
-  (r.ingredients || []).forEach(function(x) {
-    if (!x || !String(x).trim()) return;
-    if (String(x).indexOf('## ') === 0) { if (open) h += '</ul>'; h += '<h3>' + escHtml(String(x).slice(3)) + '</h3><ul>'; open = true; }
-    else { if (!open) { h += '<ul>'; open = true; } h += '<li>' + escHtml(x) + '</li>'; }
-  });
-  if (open) h += '</ul>';
-  h += '<h2>Method</h2><ol>';
-  (r.method || []).forEach(function(x) { if (x && String(x).trim()) h += '<li>' + escHtml(x) + '</li>'; });
-  h += '</ol>';
-  if (r.notes && r.notes.trim()) h += '<h2>Notes</h2><div class="pa-notes">' + escHtml(r.notes.trim()) + '</div>';
-  if (r.url) h += '<div class="pa-foot">Source: ' + escHtml(r.url) + '</div>';
-  return h;
-}
 function shareRecipeText(r) {
   var text = recipeAsText(r);
   if (navigator.share) {
@@ -2737,18 +2703,119 @@ function shareRecipeText(r) {
     navigator.clipboard.writeText(text).then(function() { alert('Recipe copied — paste it into a message or email.'); });
   } else { prompt('Copy this recipe:', text); }
 }
+var pdfBlob = null, pdfName = 'recipe.pdf', pdfUrl = null;
+function loadJsPdf(cb) {
+  if (window.jspdf && window.jspdf.jsPDF) { cb(true); return; }
+  var sc = document.createElement('script');
+  sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+  sc.onload = function() { cb(!!(window.jspdf && window.jspdf.jsPDF)); };
+  sc.onerror = function() { cb(false); };
+  document.head.appendChild(sc);
+}
+function pdfClean(t) {
+  var fr = { '⅓':'1/3','⅔':'2/3','⅛':'1/8','⅜':'3/8','⅝':'5/8','⅞':'7/8','⅕':'1/5','⅙':'1/6' };
+  return String(t == null ? '' : t).replace(/[⅓⅔⅛⅜⅝⅞⅕⅙]/g, function(c) { return fr[c]; })
+    .replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2022/g, '-')
+    .replace(/[^\x09\x0A\x20-\x7E\u00A0-\u00FF\u2013\u2014\u2026]/g, '');
+}
+function photoForPdf(src, w, h, cb) {
+  if (!src) { cb(null); return; }
+  var img = new Image();
+  img.onload = function() {
+    var cw = 1200, ch = Math.round(cw * h / w), cv = document.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    var sc = Math.max(cw / img.width, ch / img.height), dw = img.width * sc, dh = img.height * sc;
+    cv.getContext('2d').drawImage(img, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    cb(cv.toDataURL('image/jpeg', 0.85));
+  };
+  img.onerror = function() { cb(null); };
+  img.src = src;
+}
+function buildRecipePdf(r, photoData) {
+  var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  var M = 16, W = 210 - 2 * M, y = M, PH = 297 - M;
+  function need(h) { if (y + h > PH) { doc.addPage(); y = M; } }
+  function para(text, size, style, indent, gap, color) {
+    doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(color || 20, color || 20, color || 20);
+    var lines = doc.splitTextToSize(pdfClean(text), W - indent), lh = size * 0.43;
+    for (var i = 0; i < lines.length; i++) { need(lh); doc.text(lines[i], M + indent, y + lh * 0.8); y += lh; }
+    y += gap;
+  }
+  function heading(t) {
+    need(14); y += 4; doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(74, 124, 89);
+    doc.text(t.toUpperCase().split('').join(String.fromCharCode(8202)), M, y + 3); y += 5;
+    doc.setDrawColor(200); doc.line(M, y, M + W, y); y += 4;
+  }
+  if (photoData) { doc.addImage(photoData, 'JPEG', M, y, W, 70); y += 76; }
+  doc.setFont('times', 'bold'); doc.setFontSize(24); doc.setTextColor(17, 17, 17);
+  var tl = doc.splitTextToSize(pdfClean(r.title || 'Recipe'), W);
+  tl.forEach(function(l) { need(10); doc.text(l, M, y + 8); y += 10; });
+  var meta = [];
+  if (r.author) meta.push('By ' + r.author);
+  if (r.servings) meta.push('Serves ' + r.servings);
+  if (r.length) meta.push(r.length);
+  if (meta.length) { y += 1; para(meta.join('  |  '), 10.5, 'normal', 0, 2, 90); }
+  heading('Ingredients');
+  (r.ingredients || []).forEach(function(x) {
+    if (!x || !String(x).trim()) return;
+    if (String(x).indexOf('## ') === 0) { y += 2; para(String(x).slice(3), 11, 'bold', 0, 1.5); }
+    else {
+      var startY = y; para(x, 11, 'normal', 5, 1.2);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.text('-', M + 1, startY + 11 * 0.43 * 0.8);
+    }
+  });
+  heading('Method');
+  var n = 0;
+  (r.method || []).forEach(function(x) {
+    if (!x || !String(x).trim()) return;
+    n++; var startY = y; para(x, 11, 'normal', 7, 2.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(74, 124, 89); doc.text(n + '.', M, startY + 11 * 0.43 * 0.8);
+  });
+  if (r.notes && r.notes.trim()) { heading('Notes'); para(r.notes.trim(), 10.5, 'normal', 0, 2); }
+  if (r.url) { y += 4; para('Source: ' + r.url, 9, 'normal', 0, 0, 120); }
+  return doc.output('blob');
+}
+function closePdfPreview() {
+  document.getElementById('pdfPreview').style.display = 'none';
+  document.getElementById('pdfFrame').src = 'about:blank';
+  if (pdfUrl) { URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
+}
 function shareRecipePdf(r) {
+  var banner = document.createElement('div');
+  banner.style.cssText = 'position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#1a1a1a;color:#fff;padding:10px 18px;border-radius:20px;font-size:13px;z-index:10001';
+  banner.textContent = 'Preparing PDF…'; document.body.appendChild(banner);
+  var fail = function(msg) { if (banner.parentNode) banner.parentNode.removeChild(banner); alert(msg); };
   var done = false;
   ensurePhotos(r, 'main', function() {
     if (done) return; done = true;
-    var area = document.getElementById('printArea');
-    area.innerHTML = recipeAsPrintHtml(r, r.photo || '');
-    var img = area.querySelector('img');
-    var fired = false;
-    var go = function() { if (fired) return; fired = true; setTimeout(function() { window.print(); }, 150); };
-    if (img && !img.complete) { img.onload = go; img.onerror = go; } else go();
+    loadJsPdf(function(ok) {
+      if (!ok) { fail('Could not load the PDF tool. Check your connection and try again.'); return; }
+      photoForPdf(r.photo || '', 178, 70, function(photoData) {
+        try {
+          pdfBlob = buildRecipePdf(r, photoData);
+        } catch (e) { console.error(e); fail('Sorry, the PDF could not be created.'); return; }
+        pdfName = ((r.title || 'recipe').replace(/[^A-Za-z0-9 _-]/g, '').trim() || 'recipe') + '.pdf';
+        if (banner.parentNode) banner.parentNode.removeChild(banner);
+        if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+        pdfUrl = URL.createObjectURL(pdfBlob);
+        document.getElementById('pdfFrame').src = pdfUrl;
+        document.getElementById('pdfPreview').style.display = 'flex';
+      });
+    });
   });
 }
+document.getElementById('pdfCloseBtn').addEventListener('click', closePdfPreview);
+document.getElementById('pdfSaveBtn').addEventListener('click', function() {
+  if (!pdfBlob) return;
+  var file = null;
+  try { file = new File([pdfBlob], pdfName, { type: 'application/pdf' }); } catch (e) {}
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: pdfName }).catch(function() {});
+  } else {
+    var a = document.createElement('a'); a.href = pdfUrl; a.download = pdfName;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+});
 document.getElementById('shareBtn').addEventListener('click', function() { document.getElementById('shareSheet').classList.add('open'); });
 function closeShareSheet() { document.getElementById('shareSheet').classList.remove('open'); }
 document.getElementById('shareCancelBtn').addEventListener('click', closeShareSheet);
