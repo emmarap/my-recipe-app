@@ -523,7 +523,9 @@ function srcPhotosOf(r) {
 // ---- Sorting the recipe list ----
 var SORT_MODES = [
   { id: 'opened', label: 'Recently opened' },
-  { id: 'added', label: 'Recently added' }
+  { id: 'added', label: 'Recently added' },
+  { id: 'tried', label: 'Tried' },
+  { id: 'untried', label: 'Not tried' }
 ];
 var sortMode = 'opened';
 try { var sm = localStorage.getItem('sortMode'); if (sm && SORT_MODES.some(function(m) { return m.id === sm; })) sortMode = sm; } catch(e) {}
@@ -533,6 +535,14 @@ function sortRecipes(list) {
     copy.sort(function(a, b) { return (a.title || '').toLowerCase() < (b.title || '').toLowerCase() ? -1 : 1; });
   } else if (sortMode === 'added') {
     copy.sort(function(a, b) { return (b.savedAt || '') > (a.savedAt || '') ? 1 : -1; });
+  } else if (sortMode === 'tried' || sortMode === 'untried') {
+    var triedFirst = sortMode === 'tried';
+    copy.sort(function(a, b) {
+      var at = a.tried ? 1 : 0, bt = b.tried ? 1 : 0;
+      if (at !== bt) return triedFirst ? bt - at : at - bt;
+      var aDate = a.lastOpened || a.savedAt || '', bDate = b.lastOpened || b.savedAt || '';
+      return bDate > aDate ? 1 : -1;
+    });
   } else if (sortMode === 'cooked') {
     copy.sort(function(a, b) { return (b.cookCount || 0) - (a.cookCount || 0); });
   } else {
