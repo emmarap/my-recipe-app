@@ -2771,7 +2771,12 @@ function handleFiles(files) {
           canvas.height = Math.round(img.height * scale);
           canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
           var compressed = canvas.toDataURL('image/jpeg', 0.7);
-          currentImages.push({ b64: compressed.split(',')[1], mediaType: 'image/jpeg', src: compressed });
+          // Larger copy (like the other "original recipe" photos) that is saved with the recipe
+          var keepScale = Math.min(1, 1200 / Math.max(img.width, img.height));
+          var keepCv = document.createElement('canvas');
+          keepCv.width = Math.round(img.width * keepScale); keepCv.height = Math.round(img.height * keepScale);
+          keepCv.getContext('2d').drawImage(img, 0, 0, keepCv.width, keepCv.height);
+          currentImages.push({ b64: compressed.split(',')[1], mediaType: 'image/jpeg', src: compressed, keep: keepCv.toDataURL('image/jpeg', 0.8) });
           done++;
           if (done === total) renderThumbs();
         };
@@ -2915,8 +2920,13 @@ function saveRecipe() {
   var selectedTags = [];
   var tagSec = document.getElementById(extractedContainerId);
   if (tagSec) tagSec.querySelectorAll('.ext-tag-chip.selected').forEach(function(chip) { if (selectedTags.indexOf(chip.dataset.tag) === -1) selectedTags.push(chip.dataset.tag); });
+  // Photos scanned for this recipe become its "original recipe" photos (not for URL imports)
+  var scannedPhotos = extractedContainerId === 'extractedSection'
+    ? currentImages.slice(0, 5).map(function(im) { return im.keep || im.src; }).filter(Boolean) : [];
   var recipe = { title: pendingRecipe.title, categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: selectedTags, author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
+  if (scannedPhotos.length) { recipe.sourcePhotos = scannedPhotos; recipe.srcCount = scannedPhotos.length; markPhotosLoaded(recipe, 'src'); photoState[recipe.id].srcSig = ''; }
   pendingRecipe = null;
+  currentImages = [];
   recipes.unshift(recipe);
   persist();
   saveToCloud(recipe);
