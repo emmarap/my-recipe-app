@@ -151,6 +151,29 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .rating-badge.rb-ok { color: #6b6b6b; background: rgba(0,0,0,0.07); }
 .rating-badge.rb-notgood { color: #a86a3a; background: rgba(168,106,58,0.12); }
 .photo-upload-btn { display: inline-block; background: rgba(74,124,89,0.12); border: 1px solid rgba(74,124,89,0.25); color: #4a7c59; border-radius: 8px; padding: 8px 16px; font-family: 'Lora', serif; font-size: 12px; cursor: pointer; margin-bottom: 8px; }
+#shareSheet { position:fixed; inset:0; background:rgba(0,0,0,0.4); z-index:9999; display:none; align-items:flex-end; justify-content:center; }
+#shareSheet.open { display:flex; }
+#shareSheet .share-card { background:#fff; width:100%; max-width:480px; border-radius:18px 18px 0 0; padding:18px 16px 26px; }
+#shareSheet .share-title { font-size:12px; letter-spacing:0.12em; text-transform:uppercase; color:rgba(0,0,0,0.4); margin-bottom:12px; }
+#shareSheet button.share-opt { display:block; width:100%; text-align:left; background:rgba(74,124,89,0.08); border:1px solid rgba(74,124,89,0.25); border-radius:12px; padding:14px; margin-bottom:10px; font-size:15px; font-family:inherit; color:#1a1a1a; cursor:pointer; }
+#shareSheet button.share-opt small { display:block; font-size:12px; color:rgba(0,0,0,0.45); margin-top:2px; }
+#shareSheet button.share-cancel { width:100%; background:none; border:none; padding:10px; font-size:14px; color:rgba(0,0,0,0.5); cursor:pointer; font-family:inherit; }
+#printArea { display:none; }
+@media print {
+  html, body { height:auto !important; overflow:visible !important; background:#fff !important; }
+  body > *:not(#printArea) { display:none !important; }
+  #printArea { display:block !important; font-family: Georgia, 'Times New Roman', serif; color:#111; padding:0; }
+  #printArea h1 { font-size:28px; margin:0 0 4px; }
+  #printArea .pa-meta { color:#555; font-size:13px; margin-bottom:14px; }
+  #printArea img.pa-photo { width:100%; max-height:300px; object-fit:cover; border-radius:8px; margin-bottom:16px; }
+  #printArea h2 { font-size:13px; letter-spacing:0.15em; text-transform:uppercase; color:#4a7c59; border-bottom:1px solid #ccc; padding-bottom:4px; margin:20px 0 8px; }
+  #printArea h3 { font-size:14px; margin:12px 0 4px; }
+  #printArea ul { padding-left:20px; margin:0; } #printArea li { margin-bottom:4px; font-size:14px; line-height:1.4; }
+  #printArea ol { padding-left:22px; margin:0; } #printArea ol li { margin-bottom:8px; }
+  #printArea .pa-notes { font-size:13px; white-space:pre-wrap; }
+  #printArea .pa-foot { margin-top:24px; font-size:11px; color:#888; }
+  @page { margin: 16mm; }
+}
 .rel-link { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background: rgba(74,124,89,0.08); border:1px solid rgba(74,124,89,0.25); border-radius:12px; padding:11px 14px; margin-bottom:8px; font-size:14px; color:#1a1a1a; cursor:pointer; font-family:inherit; }
 .rel-link .rel-arrow { color:#4a7c59; font-weight:700; }
 .rel-chip { display:inline-flex; align-items:center; gap:6px; background: rgba(74,124,89,0.12); border:1px solid rgba(74,124,89,0.3); border-radius:20px; padding:5px 6px 5px 12px; font-size:12px; margin:0 6px 6px 0; }
@@ -359,6 +382,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
     <button class="edit-btn" id="favBtn" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">☆</button>
     </div>
     <div style="display:flex;gap:8px">
+    <button class="edit-btn" id="shareBtn" title="Share" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">⤴</button>
     <button class="edit-btn" id="editBtn" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">✏️</button>
     <button class="back-btn" id="cookBtn" style="background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.2);color:#1a1a1a">👨‍🍳</button>
     <button class="delete-btn" id="deleteBtn" style="background:rgba(220,80,60,0.08);border:1px solid rgba(220,80,60,0.2)">🗑</button>
@@ -478,6 +502,13 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   </div>
 </div>
 
+<div id="shareSheet"><div class="share-card">
+  <div class="share-title">Share this recipe</div>
+  <button class="share-opt" id="shareTextBtn">💬 Send as text<small>Messages, WhatsApp, email…</small></button>
+  <button class="share-opt" id="sharePdfBtn">📄 Save as PDF<small>Opens print — choose “Save as PDF”</small></button>
+  <button class="share-cancel" id="shareCancelBtn">Cancel</button>
+</div></div>
+<div id="printArea"></div>
 <script>
 var recipes = [];
 var categories = [];
@@ -2651,6 +2682,79 @@ function renderList() {
 }
 
 var recipeNavStack = [];
+function currentRecipe() {
+  for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === currentRecipeId) return recipes[i]; }
+  return null;
+}
+function recipeAsText(r) {
+  var L = [r.title || 'Recipe'];
+  var meta = [];
+  if (r.author) meta.push('By ' + r.author);
+  if (r.servings) meta.push('Serves ' + r.servings);
+  if (meta.length) L.push(meta.join(' · '));
+  L.push('', 'INGREDIENTS');
+  (r.ingredients || []).forEach(function(x) {
+    if (!x || !String(x).trim()) return;
+    if (String(x).indexOf('## ') === 0) L.push('', String(x).slice(3).toUpperCase());
+    else L.push('• ' + x);
+  });
+  L.push('', 'METHOD');
+  var n = 0;
+  (r.method || []).forEach(function(x) { if (x && String(x).trim()) L.push((++n) + '. ' + x); });
+  if (r.notes && r.notes.trim()) L.push('', 'NOTES', r.notes.trim());
+  if (r.url) L.push('', 'Source: ' + r.url);
+  return L.join('\n');
+}
+function recipeAsPrintHtml(r, photo) {
+  var h = '';
+  if (photo) h += '<img class="pa-photo" src="' + escAttr(photo) + '">';
+  h += '<h1>' + escHtml(r.title || 'Recipe') + '</h1>';
+  var meta = [];
+  if (r.author) meta.push('By ' + escHtml(r.author));
+  if (r.servings) meta.push('Serves ' + escHtml(r.servings));
+  if (r.length) meta.push(escHtml(r.length));
+  if (meta.length) h += '<div class="pa-meta">' + meta.join(' · ') + '</div>';
+  h += '<h2>Ingredients</h2>';
+  var open = false;
+  (r.ingredients || []).forEach(function(x) {
+    if (!x || !String(x).trim()) return;
+    if (String(x).indexOf('## ') === 0) { if (open) h += '</ul>'; h += '<h3>' + escHtml(String(x).slice(3)) + '</h3><ul>'; open = true; }
+    else { if (!open) { h += '<ul>'; open = true; } h += '<li>' + escHtml(x) + '</li>'; }
+  });
+  if (open) h += '</ul>';
+  h += '<h2>Method</h2><ol>';
+  (r.method || []).forEach(function(x) { if (x && String(x).trim()) h += '<li>' + escHtml(x) + '</li>'; });
+  h += '</ol>';
+  if (r.notes && r.notes.trim()) h += '<h2>Notes</h2><div class="pa-notes">' + escHtml(r.notes.trim()) + '</div>';
+  if (r.url) h += '<div class="pa-foot">Source: ' + escHtml(r.url) + '</div>';
+  return h;
+}
+function shareRecipeText(r) {
+  var text = recipeAsText(r);
+  if (navigator.share) {
+    navigator.share({ title: r.title || 'Recipe', text: text }).catch(function() {});
+  } else if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function() { alert('Recipe copied — paste it into a message or email.'); });
+  } else { prompt('Copy this recipe:', text); }
+}
+function shareRecipePdf(r) {
+  var done = false;
+  ensurePhotos(r, 'main', function() {
+    if (done) return; done = true;
+    var area = document.getElementById('printArea');
+    area.innerHTML = recipeAsPrintHtml(r, r.photo || '');
+    var img = area.querySelector('img');
+    var fired = false;
+    var go = function() { if (fired) return; fired = true; setTimeout(function() { window.print(); }, 150); };
+    if (img && !img.complete) { img.onload = go; img.onerror = go; } else go();
+  });
+}
+document.getElementById('shareBtn').addEventListener('click', function() { document.getElementById('shareSheet').classList.add('open'); });
+function closeShareSheet() { document.getElementById('shareSheet').classList.remove('open'); }
+document.getElementById('shareCancelBtn').addEventListener('click', closeShareSheet);
+document.getElementById('shareSheet').addEventListener('click', function(e) { if (e.target === this) closeShareSheet(); });
+document.getElementById('shareTextBtn').addEventListener('click', function() { var r = currentRecipe(); closeShareSheet(); if (r) shareRecipeText(r); });
+document.getElementById('sharePdfBtn').addEventListener('click', function() { var r = currentRecipe(); closeShareSheet(); if (r) shareRecipePdf(r); });
 function escHtml(t) { return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function recipeTitleById(id) {
   for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === id) return recipes[i].title || 'Untitled'; }
