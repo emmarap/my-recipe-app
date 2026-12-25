@@ -2997,8 +2997,8 @@ function handleFiles(files) {
   var done = 0;
   for (var fi = 0; fi < files.length; fi++) {
     (function(file) {
-      var reader = new FileReader();
-      reader.onload = function() {
+      var objUrl = URL.createObjectURL(file);
+      (function() {
         var img = new Image();
         img.onload = function() {
           // One canvas only (phones cap total canvas memory), released straight after use
@@ -3010,14 +3010,14 @@ function handleFiles(files) {
           var compressed = canvas.toDataURL('image/jpeg', 0.75);
           var keepUrl = canvas.toDataURL('image/jpeg', 0.8);
           canvas.width = 0; canvas.height = 0; canvas = null;
-          img.onload = null; img.src = '';
+          img.onload = null; img.src = ''; URL.revokeObjectURL(objUrl);
           currentImages.push({ b64: compressed.split(',')[1], mediaType: 'image/jpeg', src: compressed, keep: keepUrl });
           done++;
           if (done === total) renderThumbs();
         };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
+        img.onerror = function() { URL.revokeObjectURL(objUrl); done++; if (done === total) renderThumbs(); };
+        img.src = objUrl;
+      })();
     })(files[fi]);
   }
 }
