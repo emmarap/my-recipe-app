@@ -151,6 +151,11 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .rating-badge.rb-ok { color: #6b6b6b; background: rgba(0,0,0,0.07); }
 .rating-badge.rb-notgood { color: #a86a3a; background: rgba(168,106,58,0.12); }
 .photo-upload-btn { display: inline-block; background: rgba(74,124,89,0.12); border: 1px solid rgba(74,124,89,0.25); color: #4a7c59; border-radius: 8px; padding: 8px 16px; font-family: 'Lora', serif; font-size: 12px; cursor: pointer; margin-bottom: 8px; }
+.rel-link { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background: rgba(74,124,89,0.08); border:1px solid rgba(74,124,89,0.25); border-radius:12px; padding:11px 14px; margin-bottom:8px; font-size:14px; color:#1a1a1a; cursor:pointer; font-family:inherit; }
+.rel-link .rel-arrow { color:#4a7c59; font-weight:700; }
+.rel-chip { display:inline-flex; align-items:center; gap:6px; background: rgba(74,124,89,0.12); border:1px solid rgba(74,124,89,0.3); border-radius:20px; padding:5px 6px 5px 12px; font-size:12px; margin:0 6px 6px 0; }
+.rel-chip button { border:none; background:rgba(0,0,0,0.08); border-radius:50%; width:20px; height:20px; cursor:pointer; font-size:11px; line-height:20px; padding:0; }
+.rel-result { display:block; width:100%; text-align:left; background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:10px; padding:10px 12px; margin-top:6px; font-size:13px; cursor:pointer; font-family:inherit; color:#1a1a1a; }
 .tag-chip { display: inline-block; background: rgba(0,0,0,0.05); border: 1px solid rgba(0,0,0,0.1); color: rgba(0,0,0,0.45); border-radius: 20px; padding: 4px 10px; font-size: 11px; cursor: pointer; margin: 3px 3px 3px 0; font-family: 'Lora', serif; }
 .tag-chip:hover { background: rgba(0,0,0,0.08); }
 .edit-tag-input { width: 100%; background: rgba(0,0,0,0.04); border: 1px solid rgba(0,0,0,0.08); border-radius: 10px; padding: 10px 14px; color: #1a1a1a; font-family: 'Lora', serif; font-size: 13px; outline: none; }
@@ -1733,7 +1738,10 @@ document.getElementById('urlScrapeBtn').addEventListener('click', function() {
     errEl.style.display = 'block'; errEl.textContent = '⚠️ Network error';
   });
 });
-document.getElementById('detailBackBtn').addEventListener('click', function() { showScreen('homeScreen'); });
+document.getElementById('detailBackBtn').addEventListener('click', function() {
+  if (recipeNavStack.length) { var back = recipeNavStack.pop(); openRecipe(back, true); return; }
+  showScreen('homeScreen');
+});
 document.getElementById('editBackBtn').addEventListener('click', function() { openRecipe(currentRecipeId); });
 document.getElementById('searchInput').addEventListener('input', renderList);
 (function() {
@@ -2070,6 +2078,10 @@ function openEditScreen() {
     '<div class="edit-field-label">Tags</div>' +
     '<div id="tagList" class="cat-chips-wrap" style="margin-bottom:8px"></div>' +
     '<input class="edit-tag-input" id="tagInput" placeholder="Add a new tag e.g. #favourites — press Enter">' +
+    '<div class="edit-field-label">See also (linked recipes)</div>' +
+    '<div id="relatedList" style="margin-bottom:6px"></div>' +
+    '<input class="edit-tag-input" id="relatedInput" placeholder="Search for a recipe to link, e.g. spice mix">' +
+    '<div id="relatedResults"></div>' +
     '<div class="edit-field-label">Notes</div>' +
     '<textarea class="edit-notes-ta" id="editNotesField" placeholder="Add notes, tips, variations…">' + safeNotes + '</textarea>' +
     sourcePhotoEditSection +
@@ -2125,6 +2137,39 @@ function openEditScreen() {
     });
   }
   renderTagList();
+
+  function renderRelatedEdit() {
+    var list = document.getElementById('relatedList'); if (!list) return;
+    var ids = Array.isArray(r.related) ? r.related : [];
+    list.innerHTML = ids.map(function(rid) {
+      var t = recipeTitleById(rid); if (t === null) return '';
+      return '<span class="rel-chip">' + escHtml(t) + '<button data-rid="' + escAttr(rid) + '" aria-label="Remove link">✕</button></span>';
+    }).join('');
+    list.querySelectorAll('button').forEach(function(b) {
+      b.addEventListener('click', function() {
+        r.related = (r.related || []).filter(function(x) { return x !== b.dataset.rid; });
+        persist(); saveToCloud(r); renderRelatedEdit();
+      });
+    });
+  }
+  renderRelatedEdit();
+  var relInput = document.getElementById('relatedInput');
+  if (relInput) relInput.addEventListener('input', function() {
+    var q = relInput.value.trim().toLowerCase(), box = document.getElementById('relatedResults');
+    box.innerHTML = '';
+    if (!q) return;
+    var have = r.related || [];
+    recipes.filter(function(x) { return x.id !== r.id && have.indexOf(x.id) < 0 && (x.title || '').toLowerCase().indexOf(q) >= 0; })
+      .slice(0, 6).forEach(function(x) {
+        var b = document.createElement('button'); b.className = 'rel-result'; b.textContent = x.title;
+        b.addEventListener('click', function() {
+          r.related = (r.related || []).concat([x.id]);
+          relInput.value = ''; box.innerHTML = '';
+          persist(); saveToCloud(r); renderRelatedEdit();
+        });
+        box.appendChild(b);
+      });
+  });
 
   var tagInput = document.getElementById('tagInput');
   if (tagInput) {
@@ -2605,7 +2650,14 @@ function renderList() {
   try { queueListPhotos(); } catch(e) {}
 }
 
-function openRecipe(id) {
+var recipeNavStack = [];
+function escHtml(t) { return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function recipeTitleById(id) {
+  for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === id) return recipes[i].title || 'Untitled'; }
+  return null;
+}
+function openRecipe(id, fromLink) {
+  if (!fromLink) recipeNavStack = [];
   var r = null;
   for (var i = 0; i < recipes.length; i++) { if (recipes[i].id === id) { r = recipes[i]; break; } }
   if (!r) return;
@@ -2643,13 +2695,26 @@ function openRecipe(id) {
   var rTags = r.tags && r.tags.length ? r.tags : [];
   var tagsHtml = rTags.length ? '<div style="margin-bottom:20px">' + rTags.map(function(t) { return '<span class="tag-chip" data-tag="' + t + '">' + t + '</span>'; }).join('') + '</div>' : '';
   var notesSection = '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Notes</div><div class="detail-section-line"></div></div><textarea class="notes-ta" id="notesField" placeholder="Add notes, tips, variations…">' + notesVal.replace(/</g,'&lt;') + '</textarea><button class="notes-save-btn" id="saveNotesBtn">Save notes</button></div>';
+  var relatedHtml = '';
+  (Array.isArray(r.related) ? r.related : []).forEach(function(rid) {
+    var t = recipeTitleById(rid);
+    if (t !== null) relatedHtml += '<button class="rel-link" data-rid="' + escAttr(rid) + '"><span class="rel-arrow">→</span><span>See: ' + escHtml(t) + '</span></button>';
+  });
+  if (relatedHtml) relatedHtml = '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">See also</div><div class="detail-section-line"></div></div>' + relatedHtml + '</div>';
   var ratingHtml = r.rating && ratingLabel(r.rating) ? '<div><span class="rating-badge' + (r.rating === 'not good' ? ' rb-notgood' : (r.rating === 'ok' ? ' rb-ok' : '')) + '">' + ratingLabel(r.rating) + '</span></div>' : '';
   document.getElementById('detailBody').innerHTML = ratingHtml  +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Ingredients</div><div class="detail-section-line"></div></div>' + ingHtml + '</div>' +
     '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Method</div><div class="detail-section-line"></div></div>' + methHtml + '</div>' +
-    notesSection + catSection + regionSection + tagsHtml +
+    relatedHtml + notesSection + catSection + regionSection + tagsHtml +
     (detailSrcPhotos.length ? '<div class="detail-section"><div class="detail-section-header"><div class="detail-section-label">Original Recipe</div><div class="detail-section-line"></div></div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">' + detailSrcPhotos.map(function(p, i) { return '<img src="' + p + '" class="sourcePhotoThumb" data-i="' + i + '" style="width:' + (detailSrcPhotos.length > 1 ? '120px;height:120px;object-fit:cover' : '100%;height:auto') + ';border-radius:10px;display:block;cursor:pointer;flex-shrink:0">'; }).join('') + '</div></div>' : '');
 
+  document.getElementById('detailBody').querySelectorAll('.rel-link').forEach(function(b) {
+    b.addEventListener('click', function() {
+      recipeNavStack.push(currentRecipeId);
+      openRecipe(b.dataset.rid, true);
+      window.scrollTo(0, 0);
+    });
+  });
   updateTriedBtn(r);
   // Wire favourite button
   var favBtn = document.getElementById('favBtn');
