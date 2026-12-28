@@ -1,4 +1,6 @@
-module.exports = async function handler(req, res) {
+const { withProfile } = require('./_profile');
+
+module.exports = withProfile(async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -76,4 +78,4 @@ module.exports = async function handler(req, res) {
     if (err.name === 'TimeoutError') return res.status(200).json({ error: 'The page took too long to load.' });
     return res.status(200).json({ error: 'Server error: ' + (err.message || String(err)) });
   }
-};
+});

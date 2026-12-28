@@ -1,5 +1,11 @@
 const https = require('https');
 const crypto = require('crypto');
+const { withProfile, currentPrefix } = require('./_profile');
+
+// Every storage key is put inside the signed-in person's own folder
+function r2Request(method, key, body, extraHeaders) {
+  return r2RequestRaw(method, currentPrefix() + key, body, extraHeaders);
+}
 
 function sign(key, msg) {
   return crypto.createHmac('sha256', key).update(msg).digest();
@@ -13,7 +19,7 @@ function getSignatureKey(secret, date, region, service) {
 
 // extraHeaders: optional object of lowercase-named headers (e.g. {'if-match': '"abc123"'})
 // that must be included in the SigV4 signature as well as the actual request.
-function r2Request(method, key, body, extraHeaders) {
+function r2RequestRaw(method, key, body, extraHeaders) {
   const accountId = process.env.R2_ACCOUNT_ID;
   const bucket = process.env.R2_BUCKET_NAME;
   const accessKey = process.env.R2_ACCESS_KEY_ID;
@@ -241,7 +247,7 @@ async function migrateBatch() {
   return { migrated: done.length, remaining: todo.length - done.length };
 }
 
-module.exports = async function handler(req, res) {
+module.exports = withProfile(async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -318,4 +324,4 @@ module.exports = async function handler(req, res) {
     console.error('recipes error:', e.message);
     return res.status(e.code === 400 ? 400 : 500).json({ error: e.message });
   }
-};
+});

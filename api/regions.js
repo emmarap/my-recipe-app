@@ -1,5 +1,11 @@
 const https = require('https');
 const crypto = require('crypto');
+const { withProfile, currentPrefix } = require('./_profile');
+
+// Every storage key is put inside the signed-in person's own folder
+function r2Request(method, key, body, extraHeaders) {
+  return r2RequestRaw(method, currentPrefix() + key, body, extraHeaders);
+}
 
 function sign(key, msg) {
   return crypto.createHmac('sha256', key).update(msg).digest();
@@ -11,7 +17,7 @@ function getSignatureKey(secret, date, region, service) {
   return sign(sign(sign(sign('AWS4' + secret, date), region), service), 'aws4_request');
 }
 
-function r2Request(method, key, body, extraHeaders) {
+function r2RequestRaw(method, key, body, extraHeaders) {
   const accountId = process.env.R2_ACCOUNT_ID;
   const bucket = process.env.R2_BUCKET_NAME;
   const accessKey = process.env.R2_ACCESS_KEY_ID;
@@ -98,7 +104,7 @@ async function applyRegionsChange(mutate) {
   throw new Error('R2 PUT failed after retrying due to repeated write conflicts');
 }
 
-module.exports = async function handler(req, res) {
+module.exports = withProfile(async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -120,4 +126,4 @@ module.exports = async function handler(req, res) {
     console.error('regions error:', e.message);
     return res.status(500).json({ error: e.message });
   }
-};
+});
