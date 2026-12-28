@@ -417,6 +417,11 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
       <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer">What can I make?</button>
     </div>
+    <div style="padding:8px 24px 16px;border-top:1px solid rgba(0,0,0,0.06)">
+      <div id="burgerWho" style="font-size:12px;color:rgba(0,0,0,0.45);margin-bottom:8px;font-family:Lora,serif"></div>
+      <button id="burgerPassBtn" style="width:100%;background:none;border:1px solid rgba(0,0,0,0.12);border-radius:12px;padding:10px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.6);cursor:pointer;margin-bottom:8px">Change passcode</button>
+      <button id="burgerLogoutBtn" style="width:100%;background:none;border:1px solid rgba(0,0,0,0.12);border-radius:12px;padding:10px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.6);cursor:pointer">Switch profile / log out</button>
+    </div>
     <div style="padding:0 24px 4px;border-top:1px solid rgba(0,0,0,0.06)">
       <div style="font-size:10px;letter-spacing:0.25em;text-transform:uppercase;color:#3a6ea5;font-weight:500;padding-top:12px">Region</div>
     </div>
@@ -501,6 +506,123 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   </div>
   <iframe id="pdfFrame" style="flex:1;border:none;width:100%;background:#fff"></iframe>
 </div>
+<script>
+// ---- Personal profiles: who is using this device, login screen, and signing every /api request ----
+(function() {
+  var KEYS = ['recipes', 'categories', 'regions', 'mealPlans', 'pantryItems', 'sortMode'];
+  var sess = null;
+  try { sess = JSON.parse(localStorage.getItem('rr_session') || 'null'); } catch (e) {}
+  var RR = window.RR = { profile: sess && sess.profile, token: sess && sess.token, name: sess && sess.name };
+  RR.blocked = !(RR.profile && RR.token);
+
+  // Each person's on-device data (recipe cache, meal plan, pantry) is kept apart, so switching
+  // profile on a shared device never mixes or loses anything.
+  if (!RR.blocked) {
+    var owner = localStorage.getItem('rr_owner') || 'emma';
+    if (owner !== RR.profile) {
+      try {
+        KEYS.forEach(function(k) {
+          var cur = localStorage.getItem(k);
+          if (cur === null) localStorage.removeItem(owner + '::' + k); else localStorage.setItem(owner + '::' + k, cur);
+          var mine = localStorage.getItem(RR.profile + '::' + k);
+          if (mine === null) localStorage.removeItem(k); else localStorage.setItem(k, mine);
+        });
+        localStorage.setItem('rr_owner', RR.profile);
+      } catch (e) {}
+    }
+  }
+  RR.dbName = (RR.profile && RR.profile !== 'emma') ? 'rapaport-photos-' + RR.profile : 'rapaport-photos';
+
+  RR.logout = function() { try { localStorage.removeItem('rr_session'); } catch (e) {} location.reload(); };
+  RR.expired = function() { if (RR.blocked) return; RR.blocked = true; try { localStorage.removeItem('rr_session'); } catch (e) {} location.reload(); };
+  RR.headers = function(h) { h = h || {}; h['x-profile'] = RR.profile; h['x-token'] = RR.token; return h; };
+
+  var realFetch = window.fetch;
+  window.fetch = function(input, init) {
+    var url = typeof input === 'string' ? input : ((input && input.url) || '');
+    var isApi = url.indexOf('/api/') === 0 || url.indexOf(location.origin + '/api/') === 0;
+    if (!isApi || url.indexOf('/api/profile') !== -1) return realFetch.apply(this, arguments);
+    if (RR.blocked) return Promise.reject(new Error('login required'));
+    init = init || {};
+    var h = new Headers(init.headers || {});
+    h.set('x-profile', RR.profile); h.set('x-token', RR.token);
+    init.headers = h;
+    return realFetch.call(this, input, init).then(function(r) { if (r.status === 401) RR.expired(); return r; });
+  };
+
+  function api(body) {
+    return realFetch('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r) { return r.json().then(function(d) { d.__status = r.status; return d; }); });
+  }
+  RR.changePasscode = function() {
+    var oldP = prompt('Your current passcode:'); if (oldP === null) return;
+    var newP = prompt('Choose a new passcode (4 or more characters):'); if (newP === null) return;
+    api({ action: 'change', profile: RR.profile, passcode: oldP, newPasscode: newP }).then(function(d) {
+      if (d.token) {
+        localStorage.setItem('rr_session', JSON.stringify({ profile: RR.profile, token: d.token, name: RR.name }));
+        alert('Passcode changed.'); RR.token = d.token;
+      } else alert(d.error || 'Could not change the passcode.');
+    }).catch(function() { alert('Could not reach the server.'); });
+  };
+
+  if (!RR.blocked) return;
+
+  // ---- login screen ----
+  var box = document.createElement('div');
+  box.id = 'loginOverlay';
+  box.style.cssText = 'position:fixed;inset:0;z-index:20000;background:#faf8f4;display:flex;align-items:center;justify-content:center;padding:24px;font-family:Lora,Georgia,serif;overflow:auto';
+  document.body.appendChild(box);
+  var btn = 'display:block;width:100%;border-radius:14px;padding:16px;font-size:17px;font-family:inherit;cursor:pointer;margin-bottom:12px;';
+  function card(inner) {
+    box.innerHTML = '<div style="width:100%;max-width:340px;text-align:center"><div style="font-family:\'Cormorant Garant\',serif;font-size:34px;font-weight:700;margin-bottom:4px">Rapaport <em style="font-weight:400">Recipes</em></div>' + inner + '</div>';
+  }
+  function chooser(list) {
+    card('<div style="color:rgba(0,0,0,0.5);font-size:14px;margin:0 0 26px">Who\'s cooking?</div>' + list.map(function(p) {
+      return '<button data-id="' + p.id + '" data-name="' + p.name + '" data-claimed="' + (p.claimed ? 1 : 0) + '" style="' + btn + 'background:rgba(74,124,89,0.1);border:1px solid rgba(74,124,89,0.3);color:#1a1a1a">' + p.name + '</button>';
+    }).join(''));
+    box.querySelectorAll('button').forEach(function(b) {
+      b.addEventListener('click', function() { passcodeForm(b.dataset.id, b.dataset.name, b.dataset.claimed === '1', list); });
+    });
+  }
+  function passcodeForm(id, name, claimed, list) {
+    var inp = 'width:100%;box-sizing:border-box;border:1px solid rgba(0,0,0,0.15);border-radius:12px;padding:14px;font-size:17px;font-family:inherit;margin-bottom:10px;text-align:center';
+    card('<div style="color:rgba(0,0,0,0.55);font-size:14px;margin:0 0 20px">' + (claimed ? 'Welcome back, ' + name + '. Enter your passcode.' : 'Hi ' + name + '! Choose a passcode to keep your recipes private (4 or more characters).') + '</div>' +
+      '<input id="rrPass" type="password" autocomplete="' + (claimed ? 'current-password' : 'new-password') + '" placeholder="Passcode" style="' + inp + '">' +
+      (claimed ? '' : '<input id="rrPass2" type="password" autocomplete="new-password" placeholder="Type it again" style="' + inp + '">') +
+      '<div id="rrErr" style="color:#b3261e;font-size:13px;min-height:18px;margin-bottom:8px"></div>' +
+      '<button id="rrGo" style="' + btn + 'background:#4a7c59;border:none;color:#fff">' + (claimed ? 'Open my recipes' : 'Set passcode') + '</button>' +
+      '<button id="rrBack" style="border:none;background:none;color:rgba(0,0,0,0.45);font-size:14px;font-family:inherit;cursor:pointer">← Back</button>');
+    var err = document.getElementById('rrErr'), go = document.getElementById('rrGo');
+    document.getElementById('rrBack').addEventListener('click', function() { chooser(list); });
+    function submit() {
+      var pass = document.getElementById('rrPass').value;
+      if (!claimed) {
+        if (pass.length < 4) { err.textContent = 'Use at least 4 characters.'; return; }
+        if (pass !== document.getElementById('rrPass2').value) { err.textContent = 'The two passcodes don\'t match.'; return; }
+      } else if (!pass) { err.textContent = 'Enter your passcode.'; return; }
+      go.disabled = true; err.textContent = '';
+      api({ action: claimed ? 'login' : 'claim', profile: id, passcode: pass }).then(function(d) {
+        if (d.token) {
+          localStorage.setItem('rr_session', JSON.stringify({ profile: id, token: d.token, name: name }));
+          location.reload();
+        } else { go.disabled = false; err.textContent = d.error || 'Something went wrong.'; }
+      }).catch(function() { go.disabled = false; err.textContent = 'Could not reach the server. Check your connection.'; });
+    }
+    go.addEventListener('click', submit);
+    box.querySelectorAll('input').forEach(function(i) { i.addEventListener('keydown', function(e) { if (e.key === 'Enter') submit(); }); });
+    setTimeout(function() { document.getElementById('rrPass').focus(); }, 50);
+  }
+  card('<div style="color:rgba(0,0,0,0.4);font-size:14px;margin-top:20px">Loading…</div>');
+  function start() {
+    realFetch('/api/profile').then(function(r) { return r.json(); }).then(function(d) { chooser(d.profiles || []); })
+      .catch(function() {
+        card('<div style="color:#b3261e;font-size:14px;margin:20px 0">Could not reach the server.</div><button id="rrRetry" style="' + btn + 'background:#4a7c59;border:none;color:#fff">Try again</button>');
+        document.getElementById('rrRetry').addEventListener('click', function() { card('<div style="margin-top:20px">Loading…</div>'); start(); });
+      });
+  }
+  start();
+})();
+</script>
 <script>
 var recipes = [];
 var categories = [];
@@ -678,7 +800,7 @@ function persist() {
 var photoDB = null;
 function openPhotoDB(cb) {
   try {
-    var req = indexedDB.open('rapaport-photos', 1);
+    var req = indexedDB.open((window.RR && window.RR.dbName) || 'rapaport-photos', 1);
     req.onupgradeneeded = function() { req.result.createObjectStore('photos'); };
     req.onsuccess = function() { photoDB = req.result; cb(); };
     req.onerror = function() { cb(); };
@@ -1607,6 +1729,9 @@ function showScreen(id) {
 
 document.getElementById('addBtn').addEventListener('click', function() { showScreen('newScreen'); });
 document.getElementById('burgerBtn').addEventListener('click', function() { openBurger(); });
+document.getElementById('burgerWho').textContent = 'Signed in as ' + (RR.name || RR.profile || '');
+document.getElementById('burgerPassBtn').addEventListener('click', function() { RR.changePasscode(); });
+document.getElementById('burgerLogoutBtn').addEventListener('click', function() { RR.logout(); });
 document.getElementById('burgerExportBtn').addEventListener('click', function() {
   try {
     var data = JSON.stringify({ recipes: recipes, categories: categories, exportedAt: new Date().toISOString() }, null, 2);
@@ -3088,7 +3213,9 @@ function scanRecipe() {
   var xhr = new XMLHttpRequest();
   xhr.open('POST', window.location.origin + '/api/scan', true);
   xhr.setRequestHeader('Content-Type', 'application/json');
+  xhr.setRequestHeader('x-profile', RR.profile || ''); xhr.setRequestHeader('x-token', RR.token || '');
   xhr.onload = function() {
+    if (xhr.status === 401) { RR.expired(); return; }
     var data;
     try { data = JSON.parse(xhr.responseText); } catch(e) { showErr('Unexpected: ' + xhr.responseText.slice(0, 100)); return; }
     if (data.error) { showErr(data.error); return; }
