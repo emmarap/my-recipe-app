@@ -346,7 +346,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <div id="videoShotsText" style="padding:6px 0;font-size:14px">📸 Add screenshots of the caption or comments (optional)</div>
     </label>
     <textarea id="videoCaption" placeholder="Or type or paste any caption text here (optional)" rows="3" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin:14px 0 10px;resize:vertical"></textarea>
-    <input id="videoLink" type="url" placeholder="Link to the reel (optional, saved as the source)" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin-bottom:14px">
+    <input id="videoLink" type="url" placeholder="Link to the reel (recommended: saved as the recipe source)" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin-bottom:14px">
     <button class="primary-btn" id="videoReadBtn">✦ Read video</button>
     <div class="status-msg" id="videoStatus" style="display:none"></div>
     <div class="error-msg" id="videoError" style="display:none"></div>
@@ -3408,7 +3408,7 @@ function showExtracted(r, containerId) {
   var tagHtml = '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Tags</div><div class="cat-chips-wrap ext-tag-wrap" style="margin-bottom:8px">' + tagChips + '</div><input class="edit-tag-input ext-tag-input" placeholder="Add a new tag e.g. #favourites — press Enter"></div>';
   var ingHtml = r.ingredients.map(function(ing) { if (isHead(ing)) return '<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:12px 0 2px">' + headText(ing) + '</div>'; return '<div class="ext-item" style="color:#1a1a1a">· ' + ing + '</div>'; }).join('');
   var methHtml = r.method.map(function(s, i) { return '<div class="ext-item" style="color:#1a1a1a">' + (i + 1) + '. ' + s + '</div>'; }).join('');
-  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div><input class="edit-title-input ext-alt-input" placeholder="Add a traditional name (optional), e.g. Nasi goreng" value="' + escAttr(r.altName || '') + '" style="font-size:14px;font-weight:400;font-family:Lora,serif;margin:4px 0 14px">' + catHtml + regionHtml + tagHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
+  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div><input class="edit-title-input ext-alt-input" placeholder="Add a traditional name (optional), e.g. Nasi goreng" value="' + escAttr(r.altName || '') + '" style="font-size:14px;font-weight:400;font-family:Lora,serif;margin:4px 0 14px">' + (extractedContainerId === 'videoExtractedSection' ? '<div class="edit-field-label">Link to the reel (saved as the recipe source)</div><input class="edit-title-input ext-url-input" type="url" placeholder="https://www.instagram.com/reel/..." value="' + escAttr(r.url || '') + '" style="font-size:13px;font-weight:400;font-family:Lora,serif;margin:0 0 14px">' : '') + catHtml + regionHtml + tagHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
   document.querySelectorAll('.ext-cat-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
@@ -3458,6 +3458,12 @@ function saveRecipe() {
   // Photos scanned for this recipe become its "original recipe" photos (not for URL imports)
   var scannedPhotos = extractedContainerId === 'extractedSection'
     ? currentImages.slice(0, 5).map(function(im) { return im.keep || im.src; }).filter(Boolean) : [];
+  var urlEl = tagSec ? tagSec.querySelector('.ext-url-input') : null;
+  if (urlEl) {
+    var typedUrl = urlEl.value.trim();
+    if (!typedUrl && !confirm('No link to the reel has been added, so this recipe will have no source. Save it without one?')) { urlEl.focus(); return; }
+    pendingRecipe.url = typedUrl;
+  }
   var altEl = tagSec ? tagSec.querySelector('.ext-alt-input') : null;
   var recipe = { title: pendingRecipe.title, altName: altEl ? altEl.value.trim() : '', categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: selectedTags, author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
   if (scannedPhotos.length) { recipe.sourcePhotos = scannedPhotos; recipe.srcCount = scannedPhotos.length; markPhotosLoaded(recipe, 'src'); photoState[recipe.id].srcSig = ''; }
