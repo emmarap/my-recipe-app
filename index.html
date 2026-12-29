@@ -493,7 +493,6 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   <div style="flex:1;overflow-y:auto;padding:16px 0 0">
     <div id="burgerCatList"></div>
     <div style="padding:8px 24px 16px">
- <button id="burgerSharedBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">👥 Shared recipes</button>
       <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
       <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer">What can I make?</button>
     </div>
@@ -1869,6 +1868,9 @@ function renderBurgerCats() {
     '<span style="font-family:Lora,serif;font-size:15px;' + (allActive ? 'color:#4a7c59;font-weight:500' : 'color:#1a1a1a') + '">All Recipes</span>' +
     (allActive ? '<span style="color:#4a7c59;font-size:18px">✓</span>' : '') +
     '</div>' +
+    '<div class="burger-shared-item" style="display:flex;align-items:center;justify-content:space-between;padding:14px 24px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.04)">' +
+    '<span style="font-family:Lora,serif;font-size:15px;color:#1a1a1a">👥 Shared recipes</span>' +
+    '</div>' +
     '<div class="burger-cat-item" data-cat="__favourites__" style="display:flex;align-items:center;justify-content:space-between;padding:14px 24px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.04)">' +
     '<span style="font-family:Lora,serif;font-size:15px;' + (favActive ? 'color:#f0a500;font-weight:500' : 'color:#1a1a1a') + '">★ Favourites' + (favCount ? ' (' + favCount + ')' : '') + '</span>' +
     (favActive ? '<span style="color:#f0a500;font-size:18px">✓</span>' : '') +
@@ -1885,6 +1887,8 @@ function renderBurgerCats() {
       setTimeout(function() { try { renderList(); } catch(ex) {} }, 300);
     });
   });
+  var sharedRow = list.querySelector('.burger-shared-item');
+  if (sharedRow) sharedRow.addEventListener('click', function() { closeBurger(); openSharedScreen(); });
   list.querySelectorAll('button[data-del]').forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.stopPropagation();
@@ -2080,7 +2084,6 @@ function shareRecipeToShared(r) {
       .catch(function() { end('Sorry, that did not work. Try again.'); });
   });
 }
-document.getElementById('burgerSharedBtn').addEventListener('click', function() { closeBurger(); openSharedScreen(); });
 document.getElementById('sharedBackBtn').addEventListener('click', function() { showScreen('homeScreen'); });
 document.getElementById('sharedDetailBackBtn').addEventListener('click', function() { openSharedScreen(); });
 document.getElementById('sharedSearch').addEventListener('input', renderShared);
