@@ -342,6 +342,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   <div class="scan-body" style="display:flex;flex-direction:column;gap:12px;padding-top:24px">
     <button class="acct-btn" id="acctCatBtn"><span>🏷️ Manage categories</span><small>Add, rename or remove categories</small></button>
     <button class="acct-btn" id="acctRegionBtn"><span>🌏 Manage regions</span><small>Add, rename or remove regions</small></button>
+    <button class="acct-btn" id="acctExportBtn"><span>↓ Download all recipes</span><small>Save a backup of your recipes to this device</small></button>
     <button class="acct-btn" id="acctPassBtn"><span>🔑 Change passcode</span><small>Choose a new passcode for this profile</small></button>
   </div>
 </div>
@@ -496,18 +497,17 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
       <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer">What can I make?</button>
     </div>
-    <div style="padding:8px 24px 16px;border-top:1px solid rgba(0,0,0,0.06)">
-      <div id="burgerWho" style="font-size:12px;color:rgba(0,0,0,0.45);margin-bottom:8px;font-family:Lora,serif"></div>
-      <button id="burgerAccountBtn" style="width:100%;background:none;border:1px solid rgba(0,0,0,0.12);border-radius:12px;padding:10px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.6);cursor:pointer;margin-bottom:8px">⚙️ Manage account</button>
-      <button id="burgerLogoutBtn" style="width:100%;background:none;border:1px solid rgba(0,0,0,0.12);border-radius:12px;padding:10px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.6);cursor:pointer">Switch profile / log out</button>
-    </div>
     <div style="padding:0 24px 4px;border-top:1px solid rgba(0,0,0,0.06)">
       <div style="font-size:10px;letter-spacing:0.25em;text-transform:uppercase;color:#3a6ea5;font-weight:500;padding-top:12px">Region</div>
     </div>
     <div id="burgerRegionList" style="padding-bottom:16px"></div>
   </div>
-  <div style="padding:16px 24px;border-top:1px solid rgba(0,0,0,0.06)">
-    <button id="burgerExportBtn" style="width:100%;background:rgba(0,0,0,0.03);border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;font-family:'Lora',serif;font-size:13px;color:rgba(0,0,0,0.45);cursor:pointer">↓ Download all recipes</button>
+  <div style="padding:14px 24px 0;border-top:1px solid rgba(0,0,0,0.06)">
+    <div style="padding:0">
+      <div id="burgerWho" style="font-size:12px;color:rgba(0,0,0,0.45);margin-bottom:8px;font-family:Lora,serif"></div>
+      <button id="burgerAccountBtn" style="width:100%;background:none;border:1px solid rgba(0,0,0,0.12);border-radius:12px;padding:10px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.6);cursor:pointer;margin-bottom:8px">⚙️ Manage account</button>
+      <button id="burgerLogoutBtn" style="width:100%;background:none;border:1px solid rgba(0,0,0,0.12);border-radius:12px;padding:10px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.6);cursor:pointer">Switch profile / log out</button>
+    </div>
   </div>
 </div>
 
@@ -1815,7 +1815,7 @@ document.getElementById('burgerAccountBtn').addEventListener('click', function()
 });
 document.getElementById('accountBackBtn').addEventListener('click', function() { showScreen('homeScreen'); });
 document.getElementById('burgerLogoutBtn').addEventListener('click', function() { RR.logout(); });
-document.getElementById('burgerExportBtn').addEventListener('click', function() {
+document.getElementById('acctExportBtn').addEventListener('click', function() {
   try {
     var data = JSON.stringify({ recipes: recipes, categories: categories, exportedAt: new Date().toISOString() }, null, 2);
     var blob = new Blob([data], { type: 'application/json' });
@@ -1901,7 +1901,7 @@ function renderBurgerCats() {
 function renderBurgerRegions() {
   var list = document.getElementById('burgerRegionList');
   if (!regions.length) {
-    list.innerHTML = '<div style="padding:4px 24px 12px;font-size:12px;color:rgba(0,0,0,0.25);font-family:Lora,serif">No regions yet — add one below</div>';
+    list.innerHTML = '<div style="padding:4px 24px 12px;font-size:12px;color:rgba(0,0,0,0.25);font-family:Lora,serif">No regions yet — add some in Manage account</div>';
     return;
   }
   var sortedRegions = regions.slice().sort(function(a, b) { return a.localeCompare(b); });
