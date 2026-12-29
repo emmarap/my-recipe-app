@@ -64,6 +64,9 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 .recipe-card-rating { position: absolute; right: 9px; bottom: 9px; font-size: 16px; line-height: 1; }
 .recipe-card-title { font-family: 'Cormorant Garant', serif; font-size: 15px; font-weight: 700; line-height: 1.3; }
 .recipe-cat-tag { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: #4a7c59; background: rgba(74,124,89,0.1); border-radius: 6px; padding: 2px 6px; white-space: nowrap; display: inline-block; margin-top: 5px; }
+.shared-card { display:block; width:100%; text-align:left; background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:14px 16px; margin-bottom:10px; cursor:pointer; font-family:inherit; }
+.shared-card-title { font-family:'Cormorant Garant',serif; font-size:20px; font-weight:600; color:#1a1a1a; }
+.shared-card-by { font-size:12px; color:#4a7c59; margin-top:5px; }
 .recipe-card-alt { font-family: Lora, serif; font-style: italic; font-size: 11px; color: rgba(0,0,0,0.45); margin-top: 2px; line-height: 1.3; }
 .recipe-card-meta { font-size: 11px; color: rgba(0,0,0,0.25); margin-top: 4px; }
 #scanScreen { background: #f8f8f6; }
@@ -327,6 +330,32 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   </div>
 </div>
 
+<div class="screen hidden" id="sharedScreen" style="background:#f8f8f6">
+  <div class="scan-header">
+    <button class="back-btn" id="sharedBackBtn">←</button>
+    <div class="scan-header-text">
+      <div class="scan-label">Family</div>
+      <h2>Shared recipes</h2>
+    </div>
+  </div>
+  <div class="scan-body">
+    <input id="sharedSearch" type="search" placeholder="Search shared recipes by name" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin-bottom:14px">
+    <div id="sharedStatus" style="font-size:13px;color:rgba(0,0,0,0.45);padding:6px 2px"></div>
+    <div id="sharedList"></div>
+  </div>
+</div>
+
+<div class="screen hidden" id="sharedDetailScreen" style="background:#f8f8f6">
+  <div class="scan-header">
+    <button class="back-btn" id="sharedDetailBackBtn">←</button>
+    <div class="scan-header-text">
+      <div class="scan-label" id="sharedDetailBy">Shared</div>
+      <h2 id="sharedDetailTitle" style="margin-bottom:0"></h2>
+    </div>
+  </div>
+  <div class="scan-body" id="sharedDetailBody"></div>
+</div>
+
 <div class="screen hidden" id="videoScreen" style="background:#f8f8f6">
   <div class="scan-header">
     <button class="back-btn" id="videoBackBtn">←</button>
@@ -447,6 +476,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
   <div style="flex:1;overflow-y:auto;padding:16px 0 0">
     <div id="burgerCatList"></div>
     <div style="padding:8px 24px 16px">
+ <button id="burgerSharedBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">👥 Shared recipes</button>
       <button id="burgerPlanBtn" style="width:100%;background:rgba(74,124,89,0.08);border:1px solid rgba(74,124,89,0.25);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#4a7c59;cursor:pointer;margin-bottom:8px">📅 Meal plan &amp; shopping list</button>
       <button id="burgerPantryBtn" style="width:100%;background:#4a7c59;border:none;border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:#fff;cursor:pointer">What can I make?</button>
     </div>
@@ -529,6 +559,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
 <div id="shareSheet"><div class="share-card">
   <div class="share-title">Share this recipe</div>
   <button class="share-opt" id="shareTextBtn">💬 Send as text<small>Messages, WhatsApp, email…</small></button>
+  <button class="share-opt" id="shareSharedBtn">👥 Add to Shared page<small>Both of you can see it there</small></button>
   <button class="share-opt" id="sharePdfBtn">📄 Save as PDF<small>Preview, then save to Files</small></button>
   <button class="share-cancel" id="shareCancelBtn">Cancel</button>
 </div></div>
@@ -1932,6 +1963,111 @@ document.getElementById('urlScrapeBtn').addEventListener('click', function() {
     errEl.style.display = 'block'; errEl.textContent = '⚠️ Network error';
   });
 });
+// ---- Shared page: one pool of recipes both of you can see ----
+var sharedList = [], sharedOpenId = null;
+function sharedDate(iso) { try { return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; } }
+function openSharedScreen() {
+  document.getElementById('sharedSearch').value = '';
+  showScreen('sharedScreen');
+  loadShared();
+}
+function loadShared() {
+  var st = document.getElementById('sharedStatus');
+  st.textContent = 'Loading…'; document.getElementById('sharedList').innerHTML = '';
+  fetch('/api/shared').then(function(r) { if (!r.ok) throw new Error('bad'); return r.json(); }).then(function(d) {
+    sharedList = (d.recipes || []).slice().sort(function(a, b) { return (b.sharedAt || '') > (a.sharedAt || '') ? 1 : -1; });
+    renderShared();
+  }).catch(function() { st.textContent = 'Could not load the shared recipes. Check your connection and try again.'; });
+}
+function renderShared() {
+  var q = document.getElementById('sharedSearch').value.trim().toLowerCase();
+  var list = sharedList.filter(function(r) { return !q || (r.title || '').toLowerCase().indexOf(q) !== -1 || (r.altName || '').toLowerCase().indexOf(q) !== -1; });
+  var st = document.getElementById('sharedStatus'), box = document.getElementById('sharedList');
+  st.textContent = !sharedList.length ? 'Nothing has been shared yet. Open any recipe, tap ⤴, then “Add to Shared page”.' : (!list.length ? 'No shared recipes match “' + q + '”.' : '');
+  box.innerHTML = list.map(function(r) {
+    return '<button class="shared-card" data-id="' + escAttr(r.id) + '"><div class="shared-card-title">' + escHtml(r.title || 'Untitled') + '</div>' +
+      (r.altName ? '<div class="recipe-card-alt">' + escHtml(r.altName) + '</div>' : '') +
+      '<div class="shared-card-by">Shared by ' + escHtml(r.sharedBy || 'someone') + (r.sharedAt ? ' · ' + sharedDate(r.sharedAt) : '') + '</div></button>';
+  }).join('');
+  box.querySelectorAll('.shared-card').forEach(function(b) { b.addEventListener('click', function() { openSharedRecipe(b.dataset.id); }); });
+}
+function openSharedRecipe(id) {
+  var r = null; sharedList.forEach(function(x) { if (x.id === id) r = x; });
+  if (!r) return;
+  sharedOpenId = id;
+  document.getElementById('sharedDetailBy').textContent = 'Shared by ' + (r.sharedBy || 'someone') + (r.sharedAt ? ' · ' + sharedDate(r.sharedAt) : '');
+  document.getElementById('sharedDetailTitle').textContent = r.title || 'Untitled';
+  var h = '';
+  if (r.altName) h += '<div class="recipe-card-alt" style="font-size:14px;margin:0 0 12px">' + escHtml(r.altName) + '</div>';
+  if (r.hasPhoto) h += '<img id="sharedPhoto" style="width:100%;border-radius:14px;margin-bottom:14px;display:none">';
+  var meta = [];
+  if (r.author) meta.push('By ' + escHtml(r.author));
+  if (r.servings) meta.push('Serves ' + escHtml(r.servings));
+  if (meta.length) h += '<div style="font-size:13px;color:rgba(0,0,0,0.5);margin-bottom:12px">' + meta.join(' · ') + '</div>';
+  h += '<div class="edit-field-label">Ingredients</div><div style="margin-bottom:16px">';
+  (r.ingredients || []).forEach(function(x) {
+    if (!x || !String(x).trim()) return;
+    if (String(x).indexOf('## ') === 0) h += '<div style="font-weight:600;margin:10px 0 4px">' + escHtml(String(x).slice(3)) + '</div>';
+    else h += '<div style="padding:5px 0;border-bottom:1px solid rgba(0,0,0,0.05);font-size:14px">' + escHtml(x) + '</div>';
+  });
+  h += '</div><div class="edit-field-label">Method</div><ol style="padding-left:20px;margin:0 0 16px">';
+  (r.method || []).forEach(function(x) { if (x && String(x).trim()) h += '<li style="margin-bottom:9px;font-size:14px;line-height:1.5">' + escHtml(x) + '</li>'; });
+  h += '</ol>';
+  if (r.notes && String(r.notes).trim()) h += '<div class="edit-field-label">Notes</div><div style="font-size:13px;white-space:pre-wrap;margin-bottom:16px">' + escHtml(r.notes) + '</div>';
+  if (r.url) h += '<div style="margin-bottom:16px"><a href="' + escAttr(r.url) + '" target="_blank" rel="noopener" style="font-size:13px;color:#4a7c59">View original ↗</a></div>';
+  h += '<button class="primary-btn" id="sharedSaveBtn">＋ Save to my recipes</button>';
+  if (r.sharedById && r.sharedById === RR.profile) h += '<button id="sharedRemoveBtn" style="width:100%;margin-top:10px;background:none;border:1px solid rgba(0,0,0,0.15);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.55);cursor:pointer">Remove from Shared</button>';
+  document.getElementById('sharedDetailBody').innerHTML = h;
+  showScreen('sharedDetailScreen');
+  if (r.hasPhoto) {
+    fetch('/api/shared?photo=' + encodeURIComponent(r.id) + '&part=main&v=' + encodeURIComponent(r.photoRev || '')).then(function(x) { return x.json(); }).then(function(d) {
+      var im = document.getElementById('sharedPhoto');
+      if (im && d.photo && sharedOpenId === r.id) { im.src = d.photo; im.style.display = 'block'; }
+    }).catch(function() {});
+  }
+  document.getElementById('sharedSaveBtn').addEventListener('click', function() { saveSharedToMine(r, this); });
+  var rm = document.getElementById('sharedRemoveBtn');
+  if (rm) rm.addEventListener('click', function() {
+    if (!confirm('Remove this recipe from the Shared page? Your own copy is not affected.')) return;
+    fetch('/api/shared', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id }) })
+      .then(function(x) { if (!x.ok) throw new Error('bad'); openSharedScreen(); })
+      .catch(function() { alert('Could not remove it. Please try again.'); });
+  });
+}
+function saveSharedToMine(r, btn) {
+  btn.disabled = true; btn.textContent = 'Saving…';
+  function finish(photo) {
+    var rec = { id: Date.now().toString(), title: r.title, altName: r.altName || '', categories: [], category: '', regions: [], tags: [],
+      ingredients: r.ingredients || [], method: r.method || [], notes: r.notes || '', author: r.author || '', servings: r.servings || '',
+      url: r.url || '', photo: photo || '', savedAt: new Date().toISOString() };
+    markPhotosLoaded(rec, 'main'); photoState[rec.id].mainSig = '';
+    recipes.unshift(rec); persist(); saveToCloud(rec); openRecipe(rec.id);
+  }
+  if (!r.hasPhoto) { finish(''); return; }
+  fetch('/api/shared?photo=' + encodeURIComponent(r.id) + '&part=main&v=' + encodeURIComponent(r.photoRev || '')).then(function(x) { return x.json(); })
+    .then(function(d) { finish(d.photo || ''); }).catch(function() { finish(''); });
+}
+function shareRecipeToShared(r) {
+  var toast = document.createElement('div');
+  toast.style.cssText = 'position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#1a1a1a;color:#fff;padding:10px 18px;border-radius:20px;font-size:13px;z-index:10001';
+  toast.textContent = 'Adding to Shared…'; document.body.appendChild(toast);
+  function end(msg) { toast.textContent = msg; setTimeout(function() { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 2200); }
+  ensurePhotos(r, 'main', function() {
+    var skip = { id: 1, photo: 1, sourcePhoto: 1, sourcePhotos: 1, hasPhoto: 1, srcCount: 1, photoRev: 1, tried: 1, rating: 1, favourite: 1, related: 1,
+      categories: 1, category: 1, regions: 1, tags: 1, savedAt: 1, lastOpened: 1, sharedBy: 1, sharedById: 1, sharedAt: 1 };
+    var body = { id: 'sh-' + RR.profile + '-' + r.id, photo: r.photo || '', sharedAt: new Date().toISOString(), savedAt: new Date().toISOString(), categories: [], tags: [] };
+    for (var k in r) { if (!skip[k]) body[k] = r[k]; }
+    fetch('/api/shared', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(x) { return x.ok ? x.json() : null; })
+      .then(function(d) { end(d && d.ok ? '✓ Added to the Shared page' : 'Sorry, that did not work. Try again.'); })
+      .catch(function() { end('Sorry, that did not work. Try again.'); });
+  });
+}
+document.getElementById('burgerSharedBtn').addEventListener('click', function() { closeBurger(); openSharedScreen(); });
+document.getElementById('sharedBackBtn').addEventListener('click', function() { showScreen('homeScreen'); });
+document.getElementById('sharedDetailBackBtn').addEventListener('click', function() { openSharedScreen(); });
+document.getElementById('sharedSearch').addEventListener('input', renderShared);
+document.getElementById('shareSharedBtn').addEventListener('click', function() { var r = currentRecipe(); closeShareSheet(); if (r) shareRecipeToShared(r); });
 // ---- Import from a video: pull frames in the browser, let Claude build a rough recipe ----
 var videoFile = null, videoShots = [];
 function readShot(file, cb) {
