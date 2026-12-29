@@ -7,6 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#f8f8f6">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icon-512.png">
 <title>Rapaport Recipes</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garant:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Lora:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
 <style>
@@ -290,6 +292,10 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <div style="font-family:Cormorant Garant,serif;font-size:20px;font-weight:600;color:#1a1a1a;margin-bottom:6px">🔗 Paste a URL</div>
       <div style="font-size:13px;color:rgba(0,0,0,0.4)">Import a recipe from a website automatically</div>
     </button>
+    <button id="chooseVideoBtn" style="background:#f8f8f6;border:1px solid rgba(0,0,0,0.1);border-radius:16px;padding:24px;text-align:left;cursor:pointer;width:100%">
+      <div style="font-family:Cormorant Garant,serif;font-size:20px;font-weight:600;color:#1a1a1a;margin-bottom:6px">🎬 From a video</div>
+      <div style="font-size:13px;color:rgba(0,0,0,0.4)">Turn a saved or screen-recorded cooking video into a rough recipe</div>
+    </button>
   </div>
 </div>
 
@@ -318,6 +324,33 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
     <div class="status-msg" id="urlStatus" style="display:none"></div>
     <div class="error-msg" id="urlError" style="display:none"></div>
     <div id="urlExtractedSection" style="display:none"></div>
+  </div>
+</div>
+
+<div class="screen hidden" id="videoScreen" style="background:#f8f8f6">
+  <div class="scan-header">
+    <button class="back-btn" id="videoBackBtn">←</button>
+    <div class="scan-header-text">
+      <div class="scan-label">Import Recipe</div>
+      <h2>From a video</h2>
+    </div>
+  </div>
+  <div class="scan-body">
+    <div style="font-size:13px;color:rgba(0,0,0,0.5);line-height:1.5;margin-bottom:14px">Save the reel to your phone or screen-record it, then choose it here. I read ingredients and steps shown on screen, plus the caption. Anything not shown is marked <b>XXX</b>.</div>
+    <label class="upload-zone" id="videoZone" style="display:block">
+      <input type="file" accept="video/*" id="videoFileInput" style="display:none">
+      <div id="videoZoneText" style="padding:6px 0">🎬 Choose a video</div>
+    </label>
+    <label class="upload-zone" id="videoShotsZone" style="display:block;margin-top:12px">
+      <input type="file" accept="image/*" multiple id="videoShotsInput" style="display:none">
+      <div id="videoShotsText" style="padding:6px 0;font-size:14px">📸 Add screenshots of the caption or comments (optional)</div>
+    </label>
+    <textarea id="videoCaption" placeholder="Or type or paste any caption text here (optional)" rows="3" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin:14px 0 10px;resize:vertical"></textarea>
+    <input id="videoLink" type="url" placeholder="Link to the reel (optional, saved as the source)" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin-bottom:14px">
+    <button class="primary-btn" id="videoReadBtn">✦ Read video</button>
+    <div class="status-msg" id="videoStatus" style="display:none"></div>
+    <div class="error-msg" id="videoError" style="display:none"></div>
+    <div id="videoExtractedSection" style="display:none"></div>
   </div>
 </div>
 
@@ -1899,6 +1932,121 @@ document.getElementById('urlScrapeBtn').addEventListener('click', function() {
     errEl.style.display = 'block'; errEl.textContent = '⚠️ Network error';
   });
 });
+// ---- Import from a video: pull frames in the browser, let Claude build a rough recipe ----
+var videoFile = null, videoShots = [];
+function readShot(file, cb) {
+  var objUrl = URL.createObjectURL(file), img = new Image();
+  img.onload = function() {
+    var sc = Math.min(1, 1400 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+    cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    var b64 = cv.toDataURL('image/jpeg', 0.8).split(',')[1];
+    cv.width = 0; cv.height = 0; img.onload = null; img.src = ''; URL.revokeObjectURL(objUrl);
+    cb({ b64: b64 });
+  };
+  img.onerror = function() { URL.revokeObjectURL(objUrl); cb(null); };
+  img.src = objUrl;
+}
+function extractVideoFrames(file, onProgress, done) {
+  var url = URL.createObjectURL(file), v = document.createElement('video'), frames = [], finished = false;
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.src = url;
+  function finish(err) {
+    if (finished) return; finished = true;
+    try { v.onseeked = null; v.removeAttribute('src'); v.load(); } catch (e) {}
+    URL.revokeObjectURL(url); done(err, frames);
+  }
+  v.onerror = function() { finish('This video could not be opened. A screen recording (.mp4 or .mov) usually works.'); };
+  v.onloadedmetadata = function() {
+    var d = v.duration;
+    if (!isFinite(d) || d <= 0) return finish('Could not read how long that video is.');
+    if (d > 300) return finish('That video is over 5 minutes. Please use a shorter clip.');
+    var n = Math.min(16, Math.max(6, Math.ceil(d / 4))); n = Math.max(1, Math.min(n, Math.floor(d)));
+    var times = [];
+    for (var k = 0; k < n; k++) times.push(Math.max(0, Math.min(d - 0.2, 0.4 + (d - 0.6) * (n === 1 ? 0 : k / (n - 1)))));
+    var cv = null, i = 0;
+    (function next() {
+      if (i >= times.length) { if (cv) { cv.width = 0; cv.height = 0; } return finish(null); }
+      onProgress(i + 1, n);
+      var t = times[i], skipped = false;
+      var timer = setTimeout(function() { skipped = true; v.onseeked = null; i++; next(); }, 6000);
+      v.onseeked = function() {
+        if (skipped) return;
+        clearTimeout(timer); v.onseeked = null;
+        try {
+          var sc = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+          if (!cv) cv = document.createElement('canvas');
+          cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
+          cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+          frames.push({ b64: cv.toDataURL('image/jpeg', 0.7).split(',')[1], t: t });
+        } catch (e) {}
+        i++; next();
+      };
+      try { v.currentTime = t; } catch (e) { clearTimeout(timer); i++; next(); }
+    })();
+  };
+}
+document.getElementById('chooseVideoBtn').addEventListener('click', function() {
+  videoFile = null;
+  document.getElementById('videoFileInput').value = '';
+  document.getElementById('videoZoneText').textContent = '🎬 Choose a video';
+  videoShots = []; document.getElementById('videoShotsInput').value = '';
+  document.getElementById('videoShotsText').textContent = '📸 Add screenshots of the caption or comments (optional)';
+  document.getElementById('videoCaption').value = ''; document.getElementById('videoLink').value = '';
+  ['videoStatus', 'videoError'].forEach(function(id) { document.getElementById(id).style.display = 'none'; });
+  document.getElementById('videoExtractedSection').style.display = 'none';
+  document.getElementById('videoExtractedSection').innerHTML = '';
+  showScreen('videoScreen');
+});
+document.getElementById('videoBackBtn').addEventListener('click', function() { showScreen('newScreen'); });
+document.getElementById('videoFileInput').addEventListener('change', function() {
+  videoFile = this.files && this.files[0] ? this.files[0] : null;
+  document.getElementById('videoZoneText').textContent = videoFile ? '🎬 ' + videoFile.name : '🎬 Choose a video';
+});
+document.getElementById('videoShotsInput').addEventListener('change', function() {
+  var files = Array.prototype.slice.call(this.files || [], 0, 6), out = [], left = files.length;
+  videoShots = [];
+  if (!left) { document.getElementById('videoShotsText').textContent = '📸 Add screenshots of the caption or comments (optional)'; return; }
+  document.getElementById('videoShotsText').textContent = 'Preparing screenshots…';
+  files.forEach(function(f, idx) {
+    readShot(f, function(r) {
+      if (r) out[idx] = r;
+      if (--left === 0) {
+        videoShots = out.filter(Boolean);
+        document.getElementById('videoShotsText').textContent = '📸 ' + videoShots.length + ' screenshot' + (videoShots.length === 1 ? '' : 's') + ' added';
+      }
+    });
+  });
+});
+document.getElementById('videoReadBtn').addEventListener('click', function() {
+  var btn = this, status = document.getElementById('videoStatus'), errEl = document.getElementById('videoError');
+  errEl.style.display = 'none';
+  function fail(msg) { btn.disabled = false; btn.textContent = '✦ Read video'; status.style.display = 'none'; errEl.style.display = 'block'; errEl.textContent = '⚠️ ' + msg; }
+  if (!videoFile) { fail('Please choose a video first.'); return; }
+  btn.disabled = true; btn.textContent = 'Reading…';
+  status.style.display = 'block'; status.textContent = 'Opening video…';
+  extractVideoFrames(videoFile, function(i, n) { status.textContent = 'Looking at frame ' + i + ' of ' + n + '…'; }, function(err, frames) {
+    if (err) { fail(err); return; }
+    if (!frames.length) { fail('Could not read any frames from that video.'); return; }
+    // The server accepts about 4 MB per request: thin out frames if needed
+    function size() { return frames.reduce(function(a, f) { return a + f.b64.length; }, 0) + videoShots.reduce(function(a, f) { return a + f.b64.length; }, 0); }
+    while (size() > 3800000 && frames.length > 4) { frames = frames.filter(function(f, idx) { return idx % 2 === 0; }); }
+    status.textContent = 'Working out the recipe…';
+    fetch('/api/video', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ frames: frames, shots: videoShots, caption: document.getElementById('videoCaption').value })
+    }).then(function(r) {
+      if (r.status === 413) throw new Error('That video is too big to send. Try a shorter clip.');
+      return r.json();
+    }).then(function(data) {
+      btn.disabled = false; btn.textContent = '✦ Read video'; status.style.display = 'none';
+      if (data.error) { errEl.style.display = 'block'; errEl.textContent = '⚠️ ' + data.error; return; }
+      pendingRecipe = data.recipe;
+      var link = document.getElementById('videoLink').value.trim();
+      if (link) pendingRecipe.url = link;
+      showExtracted(data.recipe, 'videoExtractedSection');
+    }).catch(function(e) { fail(e && e.message && e.message.indexOf('too big') > -1 ? e.message : 'Network error. Please try again.'); });
+  });
+});
 document.getElementById('detailBackBtn').addEventListener('click', function() {
   if (recipeNavStack.length) { var back = recipeNavStack.pop(); openRecipe(back, true); return; }
   showScreen('homeScreen');
@@ -3298,12 +3446,14 @@ function showExtracted(r, containerId) {
 
 function saveRecipe() {
   if (!pendingRecipe) return;
-  var selectedCats = [];
-  document.querySelectorAll('.ext-cat-chip.selected').forEach(function(chip) { selectedCats.push(chip.dataset.cat); });
-  var selectedRegions = [];
-  document.querySelectorAll('.ext-region-chip.selected').forEach(function(chip) { selectedRegions.push(chip.dataset.region); });
-  var selectedTags = [];
   var tagSec = document.getElementById(extractedContainerId);
+  // Only read the chips of the preview being saved (older previews stay in the page, hidden)
+  var chipScope = tagSec || document;
+  var selectedCats = [];
+  chipScope.querySelectorAll('.ext-cat-chip.selected').forEach(function(chip) { selectedCats.push(chip.dataset.cat); });
+  var selectedRegions = [];
+  chipScope.querySelectorAll('.ext-region-chip.selected').forEach(function(chip) { selectedRegions.push(chip.dataset.region); });
+  var selectedTags = [];
   if (tagSec) tagSec.querySelectorAll('.ext-tag-chip.selected').forEach(function(chip) { if (selectedTags.indexOf(chip.dataset.tag) === -1) selectedTags.push(chip.dataset.tag); });
   // Photos scanned for this recipe become its "original recipe" photos (not for URL imports)
   var scannedPhotos = extractedContainerId === 'extractedSection'
