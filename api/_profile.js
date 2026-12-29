@@ -82,6 +82,7 @@ function r2Raw(method, key, body, extraHeaders) {
 
 
 function currentPrefix() { const s = als.getStore(); return s ? s.prefix : ''; }
+function currentIdentity() { const s = als.getStore(); return s ? { id: s.id, name: s.name } : { id: '', name: '' }; }
 
 // ---- profiles.json (small, cached briefly in memory) ----
 let cache = null, cacheAt = 0;
@@ -137,7 +138,7 @@ async function authenticate(req, res) {
 }
 
 // Wraps an API handler: checks who is calling, then runs it with that person's storage folder.
-function withProfile(handler) {
+function withProfile(handler, opts) {
   return async function(req, res) {
     if (req.method === 'OPTIONS') return handler(req, res);
     res.setHeader('Vary', 'x-profile, x-token');
@@ -145,8 +146,9 @@ function withProfile(handler) {
     try { auth = await authenticate(req, res); }
     catch (e) { console.error('auth error:', e.message); return res.status(500).json({ error: 'Auth check failed: ' + e.message }); }
     if (!auth) return;
-    return als.run({ prefix: auth.profile.prefix, id: auth.profile.id }, function() { return handler(req, res); });
+    const prefix = opts && opts.prefix !== undefined ? opts.prefix : auth.profile.prefix;
+    return als.run({ prefix: prefix, id: auth.profile.id, name: auth.profile.name }, function() { return handler(req, res); });
   };
 }
 
-module.exports = { PROFILES, withProfile, currentPrefix, loadProfiles, saveProfiles, hashPass, tokenFor, findProfile, same };
+module.exports = { PROFILES, withProfile, currentPrefix, currentIdentity, loadProfiles, saveProfiles, hashPass, tokenFor, findProfile, same };

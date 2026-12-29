@@ -247,7 +247,7 @@ async function migrateBatch() {
   return { migrated: done.length, remaining: todo.length - done.length };
 }
 
-module.exports = withProfile(async function handler(req, res) {
+const recipesHandler = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -324,4 +324,6 @@ module.exports = withProfile(async function handler(req, res) {
     console.error('recipes error:', e.message);
     return res.status(e.code === 400 ? 400 : 500).json({ error: e.message });
   }
-});
+};
+module.exports = withProfile(recipesHandler);
+module.exports.raw = recipesHandler;   // used by shared.js (same logic, different storage folder)
