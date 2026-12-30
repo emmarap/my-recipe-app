@@ -392,7 +392,7 @@ body { font-family: 'Lora', serif; background: #f8f8f6; color: #1a1a1a; }
       <div id="videoShotsText" style="padding:6px 0;font-size:14px">📸 Add screenshots of the caption or comments (optional)</div>
     </label>
     <textarea id="videoCaption" placeholder="Or type or paste any caption text here (optional)" rows="3" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin:14px 0 10px;resize:vertical"></textarea>
-    <input id="videoLink" type="url" placeholder="Link to the reel (recommended: saved as the recipe source)" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin-bottom:14px">
+    <input id="videoLink" type="url" placeholder="Link to the video (recommended: saved as the recipe's video link)" style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.04);border:1px solid rgba(0,0,0,0.1);border-radius:12px;padding:12px 14px;font-family:Lora,serif;font-size:14px;margin-bottom:14px">
     <button class="primary-btn" id="videoReadBtn">✦ Read video</button>
     <div class="status-msg" id="videoStatus" style="display:none"></div>
     <div class="error-msg" id="videoError" style="display:none"></div>
@@ -1155,6 +1155,8 @@ function openManualEntry() {
     '<input class="edit-title-input" id="manServingsInput" placeholder="e.g. 4 or 4-6" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
     '<div class="edit-field-label">Source URL</div>' +
     '<input class="edit-title-input" id="manUrlInput" placeholder="https://..." type="url" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
+    '<div class="edit-field-label">Video URL (YouTube, Instagram…)</div>' +
+    '<input class="edit-title-input" id="manVideoInput" placeholder="https://..." type="url" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
     '<div class="edit-field-label">Original Recipe Photo</div>' +
     '<div id="manSourcePhotoPreview" style="margin-bottom:8px"></div>' +
     '<label class="photo-upload-btn" id="manSourcePhotoLabel" style="display:inline-block;cursor:pointer">📎 Attach photo<input type="file" accept="image/*" multiple id="manSourcePhotoInput" style="display:none"></label>' +
@@ -1313,6 +1315,7 @@ function openManualEntry() {
       altName: document.getElementById('manAltInput') ? document.getElementById('manAltInput').value.trim() : '',
       author: document.getElementById('manAuthorInput').value.trim(),
       url: document.getElementById('manUrlInput') ? document.getElementById('manUrlInput').value.trim() : '',
+      videoUrl: document.getElementById('manVideoInput') ? document.getElementById('manVideoInput').value.trim() : '',
       servings: document.getElementById('manServingsInput').value.trim(),
       length: document.getElementById('manLengthInput') ? document.getElementById('manLengthInput').value : '',
       categories: selectedCats,
@@ -2035,7 +2038,8 @@ function openSharedRecipe(id) {
   (r.method || []).forEach(function(x) { if (x && String(x).trim()) h += '<li style="margin-bottom:9px;font-size:14px;line-height:1.5">' + escHtml(x) + '</li>'; });
   h += '</ol>';
   if (r.notes && String(r.notes).trim()) h += '<div class="edit-field-label">Notes</div><div style="font-size:13px;white-space:pre-wrap;margin-bottom:16px">' + escHtml(r.notes) + '</div>';
-  if (r.url) h += '<div style="margin-bottom:16px"><a href="' + escAttr(r.url) + '" target="_blank" rel="noopener" style="font-size:13px;color:#4a7c59">View original ↗</a></div>';
+  if (r.url) h += '<div style="margin-bottom:10px"><a href="' + escAttr(r.url) + '" target="_blank" rel="noopener" style="font-size:13px;color:#4a7c59">View original ↗</a></div>';
+  if (r.videoUrl) h += '<div style="margin-bottom:16px"><a href="' + escAttr(r.videoUrl) + '" target="_blank" rel="noopener" style="font-size:13px;color:#4a7c59">Watch video ↗</a></div>';
   h += '<button class="primary-btn" id="sharedSaveBtn">＋ Save to my recipes</button>';
   if (r.sharedById && r.sharedById === RR.profile) h += '<button id="sharedRemoveBtn" style="width:100%;margin-top:10px;background:none;border:1px solid rgba(0,0,0,0.15);border-radius:12px;padding:12px;font-family:Lora,serif;font-size:13px;color:rgba(0,0,0,0.55);cursor:pointer">Remove from Shared</button>';
   document.getElementById('sharedDetailBody').innerHTML = h;
@@ -2060,7 +2064,7 @@ function saveSharedToMine(r, btn) {
   function finish(photo) {
     var rec = { id: Date.now().toString(), title: r.title, altName: r.altName || '', categories: [], category: '', regions: [], tags: [],
       ingredients: r.ingredients || [], method: r.method || [], notes: r.notes || '', author: r.author || '', servings: r.servings || '',
-      url: r.url || '', photo: photo || '', savedAt: new Date().toISOString() };
+      url: r.url || '', videoUrl: r.videoUrl || '', photo: photo || '', savedAt: new Date().toISOString() };
     markPhotosLoaded(rec, 'main'); photoState[rec.id].mainSig = '';
     recipes.unshift(rec); persist(); saveToCloud(rec); openRecipe(rec.id);
   }
@@ -2198,7 +2202,7 @@ document.getElementById('videoReadBtn').addEventListener('click', function() {
       if (data.error) { errEl.style.display = 'block'; errEl.textContent = '⚠️ ' + data.error; return; }
       pendingRecipe = data.recipe;
       var link = document.getElementById('videoLink').value.trim();
-      if (link) pendingRecipe.url = link;
+      if (link) pendingRecipe.videoUrl = link;
       showExtracted(data.recipe, 'videoExtractedSection');
     }).catch(function(e) { fail(e && e.message && e.message.indexOf('too big') > -1 ? e.message : 'Network error. Please try again.'); });
   });
@@ -2428,6 +2432,7 @@ function captureEditForm(r2) {
     var a = get('editAuthorInput'); if (a !== null) r2.author = a.trim();
     var s = get('editServingsInput'); if (s !== null) r2.servings = s.trim();
     var u = get('editUrlInput'); if (u !== null) r2.url = u.trim();
+    var vu = get('editVideoInput'); if (vu !== null) r2.videoUrl = vu.trim();
     var ln = get('editLengthInput'); if (ln !== null) r2.length = ln;
     var n = get('editNotesField'); if (n !== null) r2.notes = n;
     var ings = [];
@@ -2532,7 +2537,8 @@ function openEditScreen() {
     '<select class="edit-title-input" id="editLengthInput" style="font-family:Lora,serif;font-size:14px;font-weight:400">' + (['', 'Extra short', 'Short', 'Medium', 'Long', 'Extra long']).map(function(o) { return '<option value="' + o + '"' + ((r.length || '') === o ? ' selected' : '') + '>' + (o || 'Not set') + '</option>'; }).join('') + '</select>' +
     '<div class="edit-field-label">Servings</div>' +
     '<input class="edit-title-input" id="editServingsInput" value="' + (r.servings || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="e.g. 4 or 4-6" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
-    '<div class="edit-field-label">Source URL</div><input class="edit-title-input" id="editUrlInput" value="' + (r.url || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="https://..." type="url" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
+    '<div class="edit-field-label">Recipe URL (website)</div><input class="edit-title-input" id="editUrlInput" value="' + (r.url || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '" placeholder="https://..." type="url" style="font-family:Lora,serif;font-size:14px;font-weight:400">' +
+    '<div class="edit-field-label">Video URL (YouTube, Instagram…)</div><input class="edit-title-input" id="editVideoInput" value="' + escAttr(r.videoUrl || '') + '" placeholder="https://..." type="url" style="font-size:14px;font-weight:400;font-family:Lora,serif">' +
     '<div class="edit-field-label">Rating</div><div class="cat-chips-wrap" id="ratingChips" style="margin-bottom:8px">' + RATINGS.map(function(o) { return '<button type="button" class="rating-chip' + (r.rating === o.v ? ' selected' : '') + '" data-v="' + o.v + '">' + o.label + '</button>'; }).join('') + '</div>' +
     catSection +
     regionSection +
@@ -2821,6 +2827,7 @@ function openEditScreen() {
     r2.author = document.getElementById('editAuthorInput') ? document.getElementById('editAuthorInput').value.trim() : (r2.author || '');
     r2.servings = document.getElementById('editServingsInput') ? document.getElementById('editServingsInput').value.trim() : (r2.servings || '');
     r2.url = document.getElementById('editUrlInput') ? document.getElementById('editUrlInput').value.trim() : (r2.url || '');
+    r2.videoUrl = document.getElementById('editVideoInput') ? document.getElementById('editVideoInput').value.trim() : (r2.videoUrl || '');
     r2.length = document.getElementById('editLengthInput') ? document.getElementById('editLengthInput').value : (r2.length || '');
     r2.notes = document.getElementById('editNotesField').value;
     var selected = [];
@@ -3142,6 +3149,7 @@ function recipeAsText(r) {
   (r.method || []).forEach(function(x) { if (x && String(x).trim()) L.push((++n) + '. ' + x); });
   if (r.notes && r.notes.trim()) L.push('', 'NOTES', r.notes.trim());
   if (r.url) L.push('', 'Source: ' + r.url);
+  if (r.videoUrl) L.push(r.url ? '' : '', 'Video: ' + r.videoUrl);
   return L.join('\n');
 }
 function shareRecipeText(r) {
@@ -3223,6 +3231,7 @@ function buildRecipePdf(r, photoData) {
   });
   if (r.notes && r.notes.trim()) { heading('Notes'); para(r.notes.trim(), 10.5, 'normal', 0, 2); }
   if (r.url) { y += 4; para('Source: ' + r.url, 9, 'normal', 0, 0, 120); }
+  if (r.videoUrl) { y += 2; para('Video: ' + r.videoUrl, 9, 'normal', 0, 0, 120); }
   return doc.output('blob');
 }
 function closePdfPreview() {
@@ -3305,6 +3314,7 @@ function openRecipe(id, fromLink) {
   if (r.servings) heroMeta.innerHTML += '<span style="font-size:11px;color:rgba(255,255,255,0.5)">·</span><span style="font-size:11px;color:rgba(255,255,255,0.85)">Serves ' + r.servings + '</span>';
   if (r.length) heroMeta.innerHTML += '<span style="font-size:11px;color:rgba(255,255,255,0.5)">·</span><span style="font-size:11px;color:rgba(255,255,255,0.85)">' + r.length + '</span>';
   if (r.url) heroMeta.innerHTML += '<a href="' + r.url + '" target="_blank" style="font-size:11px;color:rgba(255,255,255,0.7);text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.3)">View original ↗</a>';
+  if (r.videoUrl) heroMeta.innerHTML += '<a href="' + escAttr(r.videoUrl) + '" target="_blank" rel="noopener" style="font-size:11px;color:rgba(255,255,255,0.7);text-decoration:none;border-bottom:1px solid rgba(255,255,255,0.3)">Watch video ↗</a>';
   var authorHtml = '';
   var photoHtml = '';
   var detailSrcPhotos = srcPhotosOf(r);
@@ -3564,7 +3574,7 @@ function showExtracted(r, containerId) {
   var tagHtml = '<div style="margin-bottom:16px"><div class="ext-section-label" style="margin-top:0">Tags</div><div class="cat-chips-wrap ext-tag-wrap" style="margin-bottom:8px">' + tagChips + '</div><input class="edit-tag-input ext-tag-input" placeholder="Add a new tag e.g. #favourites — press Enter"></div>';
   var ingHtml = r.ingredients.map(function(ing) { if (isHead(ing)) return '<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#4a7c59;font-weight:600;margin:12px 0 2px">' + headText(ing) + '</div>'; return '<div class="ext-item" style="color:#1a1a1a">· ' + ing + '</div>'; }).join('');
   var methHtml = r.method.map(function(s, i) { return '<div class="ext-item" style="color:#1a1a1a">' + (i + 1) + '. ' + s + '</div>'; }).join('');
-  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div><input class="edit-title-input ext-alt-input" placeholder="Add a traditional name (optional), e.g. Nasi goreng" value="' + escAttr(r.altName || '') + '" style="font-size:14px;font-weight:400;font-family:Lora,serif;margin:4px 0 14px">' + (extractedContainerId === 'videoExtractedSection' ? '<div class="edit-field-label">Link to the reel (saved as the recipe source)</div><input class="edit-title-input ext-url-input" type="url" placeholder="https://www.instagram.com/reel/..." value="' + escAttr(r.url || '') + '" style="font-size:13px;font-weight:400;font-family:Lora,serif;margin:0 0 14px">' : '') + catHtml + regionHtml + tagHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
+  sec.innerHTML = '<div class="extracted-card"><div class="ext-label">Extracted Recipe</div><div class="ext-title">' + r.title + '</div><input class="edit-title-input ext-alt-input" placeholder="Add a traditional name (optional), e.g. Nasi goreng" value="' + escAttr(r.altName || '') + '" style="font-size:14px;font-weight:400;font-family:Lora,serif;margin:4px 0 14px">' + (extractedContainerId === 'videoExtractedSection' ? '<div class="edit-field-label">Link to the video (saved as the recipe\'s video link)</div><input class="edit-title-input ext-url-input" type="url" placeholder="https://www.instagram.com/reel/..." value="' + escAttr(r.videoUrl || '') + '" style="font-size:13px;font-weight:400;font-family:Lora,serif;margin:0 0 14px">' : '') + catHtml + regionHtml + tagHtml + '<div class="ext-section-label">Ingredients</div>' + ingHtml + '<div class="ext-section-label">Method</div>' + methHtml + '<button class="save-btn" id="saveBtn">✓ Save to My Recipes</button></div>';
   document.querySelectorAll('.ext-cat-chip').forEach(function(chip) {
     chip.addEventListener('click', function() { this.classList.toggle('selected'); });
   });
@@ -3617,11 +3627,11 @@ function saveRecipe() {
   var urlEl = tagSec ? tagSec.querySelector('.ext-url-input') : null;
   if (urlEl) {
     var typedUrl = urlEl.value.trim();
-    if (!typedUrl && !confirm('No link to the reel has been added, so this recipe will have no source. Save it without one?')) { urlEl.focus(); return; }
-    pendingRecipe.url = typedUrl;
+    if (!typedUrl && !confirm('No link to the video has been added, so this recipe will have no video link. Save it without one?')) { urlEl.focus(); return; }
+    pendingRecipe.videoUrl = typedUrl;
   }
   var altEl = tagSec ? tagSec.querySelector('.ext-alt-input') : null;
-  var recipe = { title: pendingRecipe.title, altName: altEl ? altEl.value.trim() : '', categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: selectedTags, author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
+  var recipe = { title: pendingRecipe.title, altName: altEl ? altEl.value.trim() : '', categories: selectedCats, category: selectedCats[0] || '', regions: selectedRegions, ingredients: pendingRecipe.ingredients, method: pendingRecipe.method, notes: pendingRecipe.notes || '', photo: '', tags: selectedTags, author: pendingRecipe.author || '', servings: pendingRecipe.servings || '', url: pendingRecipe.url || '', videoUrl: pendingRecipe.videoUrl || '', id: Date.now().toString(), savedAt: new Date().toISOString() };
   if (scannedPhotos.length) { recipe.sourcePhotos = scannedPhotos; recipe.srcCount = scannedPhotos.length; markPhotosLoaded(recipe, 'src'); photoState[recipe.id].srcSig = ''; }
   pendingRecipe = null;
   currentImages = [];
